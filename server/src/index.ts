@@ -26,6 +26,7 @@ import typingParticipantRoute from "./routes/typingParticipantRoute";
 import classroomRoute from "./routes/classroomRoute";
 import trainerFormRoute from "./routes/trainerFormRoute";
 import globalFormRoute from "./routes/globalFormRoute";
+import seatPlanRoute from "./routes/seatPlanRoute";
 import { websocket } from "./utils/bunWebSocket";
 import {
   autoStartScheduledRooms,
@@ -70,6 +71,7 @@ app.route("/typing/participants", typingParticipantRoute);
 app.route("/classroom", classroomRoute);
 app.route("/trainer-forms", trainerFormRoute);
 app.route("/global-forms", globalFormRoute);
+app.route("/seat-plans", seatPlanRoute);
 
 let autoStartSchedulerInFlight = false;
 let autoStartConsecutiveDbFailures = 0;
