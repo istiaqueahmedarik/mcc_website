@@ -1,5 +1,6 @@
 import { streamSSE } from "hono/streaming";
 import sql from "../db";
+import { enqueueVerificationEmail, type VerificationEmailKind } from "../services/verificationEmail";
 import { normalizeFullNameUpdate } from "../utils/basicProfile";
 import { markPreEnrollmentClaimsForUser } from "../utils/classroomPreEnrollment";
 import {
@@ -384,7 +385,12 @@ async function persistProfileChanges(tx: any, user: any, values: Record<string, 
     `;
   }
   if (mistId !== null) await markPreEnrollmentClaimsForUser(user.id, tx);
-  return changedName || values.cf_id !== undefined || values.vjudge_id !== undefined;
+  const requests: VerificationEmailKind[] = [];
+  if (changedName) requests.push("profile_change");
+  if (values.cf_id) requests.push("cf");
+  if (values.vjudge_id) requests.push("vjudge");
+  await enqueueVerificationEmail(tx, requests);
+  return requests.length > 0;
 }
 
 export async function submitCampaign(c: Ctx) {

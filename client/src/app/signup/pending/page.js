@@ -13,8 +13,8 @@ const Page = () => {
           Your account is pending
         </h1>
         <p className="text-sm text-muted-foreground text-center">
-          We are reviewing your account. You will receive an email once your
-          account is approved. Go to{" "}
+          We are reviewing your account and both judge profiles. You will receive
+          an email once your account is approved. Go to{" "}
           <Link href="/" className="text-primary">
             Home
           </Link>

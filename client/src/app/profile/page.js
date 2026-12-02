@@ -490,19 +490,21 @@ function TeamMemberList({ team, coachProfile }) {
   );
 }
 
-async function saveCodeforces(formData) {
+async function saveCodeforces(_previous, formData) {
   "use server";
   const cf_id = formData.get("cf_id")?.toString().trim();
-  if (!cf_id) return;
-  await post_with_token("user/cf/set", { cf_id });
+  if (!cf_id) return "Enter your Codeforces handle.";
+  const result = await post_with_token("user/cf/set", { cf_id });
+  if (!result?.result) return result?.error || "Unable to save your Codeforces handle.";
   redirect("/profile");
 }
 
-async function saveVjudge(formData) {
+async function saveVjudge(_previous, formData) {
   "use server";
   const vjudge_id = formData.get("vjudge_id")?.toString().trim();
-  if (!vjudge_id) return;
-  await post_with_token("user/vjudge/set", { vjudge_id });
+  if (!vjudge_id) return "Enter your VJudge username.";
+  const result = await post_with_token("user/vjudge/set", { vjudge_id });
+  if (!result?.result) return result?.error || "Unable to save your VJudge username.";
   redirect("/profile");
 }
 

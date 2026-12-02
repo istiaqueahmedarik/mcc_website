@@ -87,60 +87,6 @@ export const updateClassroomSettings = async (c: Ctx) => {
   }
 };
 
-// ---- Codeforces manual verification (mirrors VJudge flow) ----
-export const setCodeforcesId = async (c: Ctx) => {
-  const { id, email } = c.get("jwtPayload") || {};
-  if (!id || !email) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const { cf_id } = await c.req.json();
-    if (!cf_id || typeof cf_id !== "string") {
-      return c.json({ error: "Invalid cf_id" }, 400);
-    }
-    const rows =
-      await sql`update users set cf_id = ${cf_id}, cf_verified = false where id = ${id} returning id, cf_id, cf_verified`;
-    return c.json({ result: rows[0] });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to set Codeforces ID" }, 400);
-  }
-};
-
-export const listCodeforcesPending = async (c: Ctx) => {
-  const admin = await requireAdmin(c);
-  if (!admin) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const rows =
-      await sql`select id, full_name, email, cf_id, cf_verified, vjudge_id, vjudge_verified from users where cf_id is not null and cf_id <> '' and cf_verified = false order by created_at desc`;
-    return c.json({ result: rows });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to load pending list" }, 400);
-  }
-};
-
-export const verifyCodeforces = async (c: Ctx) => {
-  const admin = await requireAdmin(c);
-  if (!admin) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const { user_id, verified } = await c.req.json();
-    if (!user_id) return c.json({ error: "Missing user_id" }, 400);
-    const flag = verified === false ? false : true;
-    let rows;
-    if (!flag) {
-      rows =
-        await sql`update users set cf_id = null, cf_verified = false where id = ${user_id} returning id, cf_id, cf_verified`;
-    } else {
-      rows =
-        await sql`update users set cf_verified = ${flag} where id = ${user_id} returning id, cf_id, cf_verified`;
-    }
-    if (rows.length === 0) return c.json({ error: "User not found" }, 404);
-    return c.json({ result: rows[0] });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to update verification" }, 400);
-  }
-};
-
 export const getVjudgeId = async (c: any) => {
   const { id, email } = c.get("jwtPayload");
   if (!id || !email) {
@@ -254,68 +200,6 @@ order by s.time`;
   } catch (error) {
     console.log(error);
     return c.json({ erro: "error" }, 400);
-  }
-};
-
-// ---- VJudge verification helpers/endpoints ----
-async function requireAdmin(c: any) {
-  const { id, email } = c.get("jwtPayload") || {};
-  if (!id || !email) return null;
-  const rows =
-    await sql`select id from users where id = ${id} and email = ${email} and admin = true`;
-  if (rows.length === 0) return null;
-  return rows[0];
-}
-
-export const setVjudgeId = async (c: any) => {
-  const { id, email } = c.get("jwtPayload") || {};
-  if (!id || !email) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const { vjudge_id } = await c.req.json();
-    if (!vjudge_id || typeof vjudge_id !== "string") {
-      return c.json({ error: "Invalid vjudge_id" }, 400);
-    }
-    const rows =
-      await sql`update users set vjudge_id = ${vjudge_id}, vjudge_verified = false where id = ${id} returning id, vjudge_id, vjudge_verified`;
-    return c.json({ result: rows[0] });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to set VJudge ID" }, 400);
-  }
-};
-
-export const listVjudgePending = async (c: any) => {
-  const admin = await requireAdmin(c);
-  if (!admin) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const rows =
-      await sql`select id, full_name, email, vjudge_id, vjudge_verified, cf_id, cf_verified from users where vjudge_id is not null and vjudge_id <> '' and vjudge_verified = false order by created_at desc`;
-    return c.json({ result: rows });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to load pending list" }, 400);
-  }
-};
-
-export const verifyVjudge = async (c: any) => {
-  const admin = await requireAdmin(c);
-  if (!admin) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const { user_id, verified } = await c.req.json();
-    if (!user_id) return c.json({ error: "Missing user_id" }, 400);
-    const flag = verified === false ? false : true;
-    let rows;
-    if (!flag)
-      rows =
-        await sql`update users set vjudge_id = null, vjudge_verified = false where id = ${user_id} returning id, vjudge_id, vjudge_verified`;
-    else
-      rows =
-        await sql`update users set vjudge_verified = ${flag} where id = ${user_id} returning id, vjudge_id, vjudge_verified`;
-    if (rows.length === 0) return c.json({ error: "User not found" }, 404);
-    return c.json({ result: rows[0] });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to update verification" }, 400);
   }
 };
 

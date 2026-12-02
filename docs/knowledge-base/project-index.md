@@ -1,5 +1,11 @@
 # Project Index
 
+## 2026-12-02 - Unified signup verification and admin queue email
+
+`/signup` collects Codeforces and VJudge handles. `/admin/dashboard` reviews the application and both handles together. Existing member requests retain their Codeforces and VJudge tabs. The dashboard also owns the shared notification recipient, with email delivery handled by the Bun worker in `server/src/services/verificationEmail.ts`.
+
+Apply `docs/sql/admin-verification-20261202.sql` before deploying. See `docs/rsd/admin-verification-20261202-rsd.md` for scope, `docs/features/admin-verification.md` for local commands, and `docs/reviews/admin-verification-20261202.md` for evidence.
+
 ## 2026-11-21 - Delete an individual global form response
 
 Issue #63 lets admins delete one response from response details after confirmation.

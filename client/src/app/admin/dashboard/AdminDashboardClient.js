@@ -1,459 +1,343 @@
-'use client'
-import Accept from '@/components/Accept'
-import Reject from '@/components/Reject'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { get_with_token, pendingUsers, post_with_token } from '@/lib/action'
-import { AlertCircle, CheckCircle, ExternalLink, UserCheck, Users } from 'lucide-react'
-import Image from 'next/image'
-import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
+"use client";
 
-export default function AdminDashboardClient({ token }) {
-   const [pendingU, setPendingU] = useState([])
-   const [cfPending, setCfPending] = useState([])
-   const [vjudgePending, setVjudgePending] = useState([])
-   const [loading, setLoading] = useState({
-      users: true,
-      cf: true,
-      vjudge: true
-   })
-   const [processingCf, setProcessingCf] = useState(new Set())
-   const [processingVjudge, setProcessingVjudge] = useState(new Set())
-   const [processingProfile, setProcessingProfile] = useState(new Set())
-   const [stats, setStats] = useState({
-      totalPendingUsers: 0,
-      totalCfPending: 0,
-      totalVjudgePending: 0
-   })
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { ExternalLink, RefreshCw } from "lucide-react";
+import Image from "next/image";
+import { useSearchParams } from "next/navigation";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import VerificationEmailSettings from "./VerificationEmailSettings";
+import { verificationRequest } from "./verification-api";
 
-   const loadData = async () => {
-      // Start all loading states
-      setLoading({ users: true, cf: true, vjudge: true })
-      
-      try {
-         // Load all data in parallel for faster loading
-         const [pendingUsersData, cfRes, vjudgeRes] = await Promise.all([
-            pendingUsers().catch(err => { console.error('Failed to load pending users:', err); return null; }),
-            get_with_token('user/cf/pending').catch(err => { console.error('Failed to load CF pending:', err); return null; }),
-            get_with_token('user/vjudge/pending').catch(err => { console.error('Failed to load VJudge pending:', err); return null; })
-         ])
+const queues = [
+  { key: "users", label: "Account review", path: "auth/user/pendings", empty: "No account reviews are pending." },
+  { key: "codeforces", label: "Codeforces", path: "user/cf/pending", provider: "cf", field: "cf_id", empty: "No Codeforces handles are pending." },
+  { key: "vjudge", label: "VJudge", path: "user/vjudge/pending", provider: "vjudge", field: "vjudge_id", empty: "No VJudge usernames are pending." },
+];
 
-         // Update data as it loads
-         setPendingU(pendingUsersData || [])
-         setCfPending(cfRes?.result || [])
-         setVjudgePending(vjudgeRes?.result || [])
+const queueKey = (queue) => ["admin-verification", queue.key];
+const focusRing = "rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const storageBase = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
 
-         // Update stats
-         setStats({
-            totalPendingUsers: (pendingUsersData || []).length,
-            totalCfPending: (cfRes?.result || []).length,
-            totalVjudgePending: (vjudgeRes?.result || []).length
-         })
+function HandleLink({ provider, handle }) {
+  if (!handle) return null;
+  const codeforces = provider === "cf";
+  const base = codeforces ? "https://codeforces.com/profile/" : "https://vjudge.net/user/";
+  return (
+    <a
+      href={base + encodeURIComponent(handle)}
+      target="_blank"
+      rel="noreferrer"
+      className={`inline-flex min-h-11 max-w-full items-center gap-1.5 break-all font-mono text-sm text-primary underline underline-offset-4 ${focusRing}`}
+      aria-label={`${codeforces ? "Codeforces" : "VJudge"} profile for ${handle} (opens in a new tab)`}
+    >
+      {handle} <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+    </a>
+  );
+}
 
-         // All data loaded successfully
-         setLoading({ users: false, cf: false, vjudge: false })
-      } catch (error) {
-         console.error('Failed to load admin data:', error)
-         // Set all loading to false even on error
-         setLoading({ users: false, cf: false, vjudge: false })
-      }
-   }
-
-   useEffect(() => {
-      loadData()
-   }, [])
-
-   const setVerifyCf = async (user_id, verified = true) => {
-      setProcessingCf(prev => new Set([...prev, user_id]))
-      try {
-         const response = await post_with_token('user/cf/verify', { user_id, verified })
-         if (response.error) {
-            console.error('CF verification error:', response.error)
-            alert(`Error: ${response.error}`)
-         } else {
-            console.log(`CF ${verified ? 'verified' : 'rejected'} for user ${user_id}`)
-         }
-         await loadData()
-      } catch (e) {
-         console.error('CF verification failed:', e)
-         alert('Failed to process CF verification')
-      }
-      setProcessingCf(prev => {
-         const newSet = new Set(prev)
-         newSet.delete(user_id)
-         return newSet
-      })
-   }
-
-   const setVerifyVjudge = async (user_id, verified = true) => {
-      setProcessingVjudge(prev => new Set([...prev, user_id]))
-      try {
-         const response = await post_with_token('user/vjudge/verify', { user_id, verified })
-         if (response.error) {
-            console.error('VJudge verification error:', response.error)
-            alert(`Error: ${response.error}`)
-         } else {
-            console.log(`VJudge ${verified ? 'verified' : 'rejected'} for user ${user_id}`)
-         }
-         await loadData()
-      } catch (e) {
-         console.error('VJudge verification failed:', e)
-         alert('Failed to process VJudge verification')
-      }
-      setProcessingVjudge(prev => {
-         const newSet = new Set(prev)
-         newSet.delete(user_id)
-         return newSet
-      })
-   }
-
-   const reviewProfile = async (userId, approve) => {
-      setProcessingProfile(previous => new Set([...previous, userId]))
-      try {
-         const response = await post_with_token(`auth/user/${approve ? 'accept' : 'reject'}`, { userId })
-         if (response?.error) {
-            toast.error(response.error)
-            return
-         }
-         toast.success(approve ? 'Profile update approved' : 'Profile update rejected. Account retained.')
-         await loadData()
-      } catch {
-         toast.error('Unable to review the profile update. Please try again.')
-      } finally {
-         setProcessingProfile(previous => {
-            const next = new Set(previous)
-            next.delete(userId)
-            return next
-         })
-      }
-   }
-
-   // Show initial loading only if all sections are loading
-   const isInitialLoading = loading.users && loading.cf && loading.vjudge
-
-   if (isInitialLoading) {
-      return (
-         <div className="container mx-auto py-8 px-4">
-            <div className="flex items-center justify-center h-64">
-               <div className="text-lg">Loading admin dashboard...</div>
-            </div>
-         </div>
-      )
-   }
-
-   return (
-      <div className="container mx-auto py-8 px-4">
-
-
-         {/* Stats Cards */}
-         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-            <Card>
-               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Pending User Approvals</CardTitle>
-                  <UserCheck className="h-4 w-4 text-muted-foreground" />
-               </CardHeader>
-               <CardContent>
-                  <div className="text-2xl font-bold">{stats.totalPendingUsers}</div>
-                  <p className="text-xs text-muted-foreground">Users waiting for approval</p>
-               </CardContent>
-            </Card>
-
-            <Card>
-               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">CF Verifications</CardTitle>
-                  <AlertCircle className="h-4 w-4 text-muted-foreground" />
-               </CardHeader>
-               <CardContent>
-                  <div className="text-2xl font-bold">{stats.totalCfPending}</div>
-                  <p className="text-xs text-muted-foreground">Codeforces IDs pending</p>
-               </CardContent>
-            </Card>
-
-            <Card>
-               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">VJudge Verifications</CardTitle>
-                  <CheckCircle className="h-4 w-4 text-muted-foreground" />
-               </CardHeader>
-               <CardContent>
-                  <div className="text-2xl font-bold">{stats.totalVjudgePending}</div>
-                  <p className="text-xs text-muted-foreground">VJudge IDs pending</p>
-               </CardContent>
-            </Card>
-         </div>
-
-         {/* Main Content Tabs */}
-         <Tabs defaultValue="users" className="w-full">
-            <TabsList className="grid w-full grid-cols-3">
-               <TabsTrigger value="users">User Approvals ({stats.totalPendingUsers})</TabsTrigger>
-               <TabsTrigger value="codeforces">Codeforces ({stats.totalCfPending})</TabsTrigger>
-               <TabsTrigger value="vjudge">VJudge ({stats.totalVjudgePending})</TabsTrigger>
-            </TabsList>
-
-            {/* User Approvals Tab */}
-            <TabsContent value="users" className="space-y-4">
-               <Card>
-                  <CardHeader>
-                     <CardTitle>Pending User Approvals</CardTitle>
-                     <p className="text-sm text-muted-foreground">Review new accounts and profile updates. Rejecting a profile update keeps the existing account.</p>
-                  </CardHeader>
-                  <CardContent>
-                     {loading.users ? (
-                        <div className="flex items-center justify-center py-8">
-                           <div className="text-sm text-muted-foreground">Loading user approvals...</div>
-                        </div>
-                     ) : pendingU && pendingU.length > 0 ? (
-                        <Table>
-                           <TableHeader>
-                              <TableRow>
-                                 <TableHead>Full Name</TableHead>
-                                 <TableHead>Email</TableHead>
-                                 <TableHead>MIST ID</TableHead>
-                                 <TableHead>MIST ID Card</TableHead>
-                                 <TableHead>Actions</TableHead>
-                              </TableRow>
-                           </TableHeader>
-                           <TableBody>
-                              {pendingU.map((user, index) => (
-                                 <TableRow key={user.id || index}>
-                                    <TableCell className="font-medium">
-                                       {user.full_name}
-                                       {user.account_review_origin === 'profile_change' && (
-                                          <div className="mt-1 space-y-1">
-                                             <Badge variant="secondary">Profile update</Badge>
-                                             <p className="max-w-64 break-words text-xs font-normal text-muted-foreground">Previous name: {user.profile_review_prior_values?.full_name || 'Not provided'}</p>
-                                          </div>
-                                       )}
-                                    </TableCell>
-                                    <TableCell>{user.email}</TableCell>
-                                    <TableCell>{user.mist_id}</TableCell>
-                                    <TableCell>
-                                       {user.mist_id_card ? <Dialog>
-                                          <DialogTrigger>
-                                             <Image
-                                                src={user.mist_id_card}
-                                                alt={user.full_name}
-                                                width={40}
-                                                height={40}
-                                                className="rounded cursor-pointer hover:opacity-80"
-                                             />
-                                          </DialogTrigger>
-                                          <DialogContent className="max-w-2xl">
-                                             <DialogHeader>
-                                                <DialogTitle>MIST ID Card - {user.full_name}</DialogTitle>
-                                                <DialogDescription>
-                                                   <Image
-                                                      src={user.mist_id_card}
-                                                      alt={user.full_name}
-                                                      width={600}
-                                                      height={600}
-                                                      className="w-full h-auto"
-                                                   />
-                                                </DialogDescription>
-                                             </DialogHeader>
-                                          </DialogContent>
-                                       </Dialog> : <span className="text-muted-foreground">Not provided</span>}
-                                    </TableCell>
-                                    <TableCell>
-                                       <div className="flex gap-2">
-                                          {user.account_review_origin === 'profile_change' ? (
-                                             <>
-                                                <Button type="button" variant="outline" className="min-h-11" disabled={processingProfile.has(user.id)} onClick={() => reviewProfile(user.id, true)} aria-label={`Approve profile update for ${user.full_name || user.email}`}>
-                                                   {processingProfile.has(user.id) ? 'Reviewing…' : 'Approve update'}
-                                                </Button>
-                                                <Button type="button" variant="outline" className="min-h-11 text-destructive" disabled={processingProfile.has(user.id)} onClick={() => reviewProfile(user.id, false)} aria-label={`Reject profile update and keep account for ${user.full_name || user.email}`}>
-                                                   Reject update
-                                                </Button>
-                                             </>
-                                          ) : (
-                                             <>
-                                                <Accept userId={user.id} />
-                                                <Reject userId={user.id} />
-                                             </>
-                                          )}
-                                       </div>
-                                    </TableCell>
-                                 </TableRow>
-                              ))}
-                           </TableBody>
-                        </Table>
-                     ) : (
-                        <div className="text-center py-8">
-                           <Users className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                           <h3 className="text-lg font-medium mb-2">No Pending Users</h3>
-                           <p className="text-sm text-muted-foreground">All user registrations have been processed.</p>
-                        </div>
-                     )}
-                  </CardContent>
-               </Card>
-            </TabsContent>
-
-            {/* Codeforces Verification Tab */}
-            <TabsContent value="codeforces" className="space-y-4">
-               <Card>
-                  <CardHeader>
-                     <CardTitle>Codeforces Verification</CardTitle>
-                     <p className="text-sm text-muted-foreground">Verify user Codeforces accounts</p>
-                  </CardHeader>
-                  <CardContent>
-                     {loading.cf ? (
-                        <div className="flex items-center justify-center py-8">
-                           <div className="text-sm text-muted-foreground">Loading CF verifications...</div>
-                        </div>
-                     ) : cfPending.length > 0 ? (
-                        <div className="space-y-3">
-                           {cfPending.map(u => (
-                              <div key={u.id} className="flex items-center justify-between border rounded-md p-4">
-                                 <div>
-                                    <div className="font-medium">{u.full_name}
-                                       <span className="text-xs text-muted-foreground ml-2">({u.email})</span>
-                                    </div>
-                                    <div className="text-sm mt-1">
-                                       <strong>Codeforces: </strong>
-                                       <a
-                                          href={`https://codeforces.com/profile/${u.cf_id}`}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 font-medium"
-                                       >
-                                          {u.cf_id}
-                                          <ExternalLink className="h-3 w-3" />
-                                       </a>
-                                    </div>
-                                    <div className="text-sm mt-1">
-                                       <strong>VJudge: </strong>
-                                       {u.vjudge_id ? (
-                                          <a
-                                             href={`https://vjudge.net/user/${u.vjudge_id}`}
-                                             target="_blank"
-                                             rel="noopener noreferrer"
-                                             className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 font-medium"
-                                          >
-                                             {u.vjudge_id}
-                                             <ExternalLink className="h-3 w-3" />
-                                          </a>
-                                       ) : (
-                                          <span className="font-mono">—</span>
-                                       )}
-                                       {u.vjudge_verified && <Badge variant="secondary" className="ml-2">VJ Verified</Badge>}
-                                    </div>
-                                 </div>
-                                 <div className="flex items-center gap-2">
-                                    <Button 
-                                       size="sm" 
-                                       onClick={() => setVerifyCf(u.id, true)}
-                                       disabled={processingCf.has(u.id)}
-                                    >
-                                       {processingCf.has(u.id) ? 'Processing...' : 'Verify'}
-                                    </Button>
-                                    <Button 
-                                       size="sm" 
-                                       variant="outline" 
-                                       onClick={() => setVerifyCf(u.id, false)}
-                                       disabled={processingCf.has(u.id)}
-                                    >
-                                       {processingCf.has(u.id) ? 'Processing...' : 'Reject'}
-                                    </Button>
-                                 </div>
-                              </div>
-                           ))}
-                        </div>
-                     ) : (
-                        <div className="text-center py-8">
-                           <AlertCircle className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                           <h3 className="text-lg font-medium mb-2">No Pending Verifications</h3>
-                           <p className="text-sm text-muted-foreground">All Codeforces accounts have been verified.</p>
-                        </div>
-                     )}
-                  </CardContent>
-               </Card>
-            </TabsContent>
-
-            {/* VJudge Verification Tab */}
-            <TabsContent value="vjudge" className="space-y-4">
-               <Card>
-                  <CardHeader>
-                     <CardTitle>VJudge Verification</CardTitle>
-                     <p className="text-sm text-muted-foreground">Verify user VJudge accounts</p>
-                  </CardHeader>
-                  <CardContent>
-                     {loading.vjudge ? (
-                        <div className="flex items-center justify-center py-8">
-                           <div className="text-sm text-muted-foreground">Loading VJudge verifications...</div>
-                        </div>
-                     ) : vjudgePending.length > 0 ? (
-                        <div className="space-y-3">
-                           {vjudgePending.map(u => (
-                              <div key={u.id} className="flex items-center justify-between border rounded-md p-4">
-                                 <div>
-                                    <div className="font-medium">{u.full_name}
-                                       <span className="text-xs text-muted-foreground ml-2">({u.email})</span>
-                                    </div>
-                                    <div className="text-sm mt-1">
-                                       <strong>VJudge: </strong>
-                                       <a
-                                          href={`https://vjudge.net/user/${u.vjudge_id}`}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 font-medium"
-                                       >
-                                          {u.vjudge_id}
-                                          <ExternalLink className="h-3 w-3" />
-                                       </a>
-                                    </div>
-                                    <div className="text-sm mt-1">
-                                       <strong>Codeforces: </strong>
-                                       {u.cf_id ? (
-                                          <a
-                                             href={`https://codeforces.com/profile/${u.cf_id}`}
-                                             target="_blank"
-                                             rel="noopener noreferrer"
-                                             className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 font-medium"
-                                          >
-                                             {u.cf_id}
-                                             <ExternalLink className="h-3 w-3" />
-                                          </a>
-                                       ) : (
-                                          <span className="font-mono">—</span>
-                                       )}
-                                       {u.cf_verified && <Badge variant="secondary" className="ml-2">CF Verified</Badge>}
-                                    </div>
-                                 </div>
-                                 <div className="flex items-center gap-2">
-                                    <Button 
-                                       size="sm" 
-                                       onClick={() => setVerifyVjudge(u.id, true)}
-                                       disabled={processingVjudge.has(u.id)}
-                                    >
-                                       {processingVjudge.has(u.id) ? 'Processing...' : 'Verify'}
-                                    </Button>
-                                    <Button 
-                                       size="sm" 
-                                       variant="outline" 
-                                       onClick={() => setVerifyVjudge(u.id, false)}
-                                       disabled={processingVjudge.has(u.id)}
-                                    >
-                                       {processingVjudge.has(u.id) ? 'Processing...' : 'Reject'}
-                                    </Button>
-                                 </div>
-                              </div>
-                           ))}
-                        </div>
-                     ) : (
-                        <div className="text-center py-8">
-                           <CheckCircle className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-                           <h3 className="text-lg font-medium mb-2">No Pending Verifications</h3>
-                           <p className="text-sm text-muted-foreground">All VJudge accounts have been verified.</p>
-                        </div>
-                     )}
-                  </CardContent>
-               </Card>
-            </TabsContent>
-         </Tabs>
+function SignupHandles({ row }) {
+  return (
+    <dl className="flex flex-wrap gap-x-5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <dt className="text-sm text-muted-foreground">Codeforces</dt>
+        <dd className="min-w-0"><HandleLink provider="cf" handle={row.signup_cf_id} /></dd>
       </div>
-   )
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <dt className="text-sm text-muted-foreground">VJudge</dt>
+        <dd className="min-w-0"><HandleLink provider="vjudge" handle={row.signup_vjudge_id} /></dd>
+      </div>
+    </dl>
+  );
+}
+
+function reviewBody(queue, row, approved) {
+  if (queue.provider) {
+    return { user_id: row.id, handle: row[queue.field], verified: approved };
+  }
+  return {
+    userId: row.id,
+    reviewType: row.review_type,
+    reviewedName: row.full_name,
+    ...(approved && row.signup_cf_id ? {
+      signupReview: {
+        cf_id: row.signup_cf_id,
+        vjudge_id: row.signup_vjudge_id,
+        full_name: row.full_name,
+        mist_id: row.mist_id,
+        mist_id_card: row.mist_id_card,
+      },
+    } : {}),
+  };
+}
+
+function successMessage(queue, row, approved) {
+  if (queue.provider) return `${queue.label} ${approved ? "verified" : "rejected"}.`;
+  if (row.review_type === "profile_change") return approved ? "Profile update approved." : "Profile update rejected. Account retained.";
+  if (!approved) return "Signup rejected.";
+  return row.signup_cf_id ? "Account approved and both handles verified." : "Account approved.";
+}
+
+export default function AdminDashboardClient() {
+  const searchParams = useSearchParams();
+  const selected = queues.find((queue) => queue.key === searchParams.get("tab")) ?? queues[0];
+  const queryClient = useQueryClient();
+  const queries = useQueries({
+    queries: queues.map((queue) => ({
+      queryKey: queueKey(queue),
+      queryFn: async ({ signal }) => {
+        const data = await verificationRequest(queue.path, { signal });
+        if (!Array.isArray(data.result)) throw new Error("Unable to load this queue. Try again.");
+        return data.result;
+      },
+    })),
+  });
+  const [review, setReview] = useState(null);
+  const [reviewError, setReviewError] = useState(null);
+  const [busy, setBusy] = useState({});
+  const inFlight = useRef(new Set());
+  const reviewTrigger = useRef(null);
+  const queueHeading = useRef(null);
+
+  function selectTab(key) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", key);
+    window.history.pushState(null, "", url);
+  }
+
+  function openReview(queue, row, mode, trigger) {
+    reviewTrigger.current = trigger;
+    setReviewError(null);
+    setReview({ queue, row, mode });
+  }
+
+  async function decide(queue, row, approved, trigger) {
+    const key = `${queue.key}:${row.id}`;
+    if (inFlight.current.has(key)) return;
+    inFlight.current.add(key);
+    setBusy((previous) => ({ ...previous, [key]: approved ? "approve" : "reject" }));
+    if (!trigger) setReviewError(null);
+
+    try {
+      const path = queue.provider ? `user/${queue.provider}/verify` : `auth/user/${approved ? "accept" : "reject"}`;
+      const response = await verificationRequest(path, { body: reviewBody(queue, row, approved) });
+      const result = queue.provider ? response.result : response.result?.[0];
+      if (result?.id !== row.id) throw new Error("The verification service returned an unexpected response. Refresh this queue.");
+
+      const affected = !approved && row.review_type === "signup" ? queues : [queue];
+      await Promise.all(affected.map((item) => queryClient.cancelQueries({ queryKey: queueKey(item) })));
+      for (const item of affected) {
+        queryClient.setQueryData(queueKey(item), (rows) => rows?.filter((entry) => entry.id !== row.id));
+      }
+
+      if (trigger) {
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body || document.activeElement === trigger) {
+            queueHeading.current?.focus({ preventScroll: true });
+          }
+        });
+      } else {
+        setReview(null);
+      }
+      toast.success(successMessage(queue, row, approved));
+    } catch (error) {
+      if (trigger) toast.error(error.message);
+      else setReviewError(error);
+      if (error.code === "REVIEW_STALE") void queryClient.invalidateQueries({ queryKey: queueKey(queue) });
+    } finally {
+      inFlight.current.delete(key);
+      setBusy((previous) => {
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+    }
+  }
+
+  const dialogBusy = review && busy[`${review.queue.key}:${review.row.id}`];
+  const profileReview = review?.row.review_type === "profile_change";
+  const combinedSignup = Boolean(review?.row.signup_cf_id);
+  const rejecting = review?.mode === "reject";
+  const stale = reviewError?.code === "REVIEW_STALE";
+
+  return (
+    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-3xl font-semibold tracking-tight">Verification</h1>
+          <p className="text-sm text-muted-foreground">Review new accounts, profile changes, and judge handles.</p>
+        </div>
+        <VerificationEmailSettings />
+      </header>
+
+      <Tabs value={selected.key} onValueChange={selectTab} activationMode="manual">
+        <TabsList aria-label="Verification queues" className="grid h-auto w-full max-w-xl grid-cols-3">
+          {queues.map((queue, index) => (
+            <TabsTrigger key={queue.key} value={queue.key} className="min-h-11 gap-1 px-1 text-xs motion-reduce:transition-none sm:gap-2 sm:text-sm">
+              {queue.label}
+              {queries[index].data && (
+                <span className="rounded-full bg-secondary px-1.5 text-xs tabular-nums text-secondary-foreground">
+                  {queries[index].data.length}
+                </span>
+              )}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {queues.map((queue, index) => {
+          const query = queries[index];
+          return (
+            <TabsContent key={queue.key} value={queue.key} className="mt-4">
+              <Card>
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+                  <h2 ref={queue.key === selected.key ? queueHeading : undefined} tabIndex={-1}
+                    id={`queue-${queue.key}`} className={`text-lg font-semibold ${focusRing}`}>
+                    {queue.provider ? `${queue.label} verification` : "Pending account reviews"}
+                  </h2>
+                  <Button type="button" variant="outline" className="min-h-11 touch-manipulation"
+                    disabled={query.isFetching} onClick={() => query.refetch()}>
+                    <RefreshCw aria-hidden="true" /> {query.isFetching && !query.isPending ? "Refreshing…" : "Refresh"}
+                  </Button>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {query.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{query.error.message}</p>}
+                  {query.isPending && (
+                    <div role="status" aria-label={`Loading ${queue.label}`} className="space-y-3">
+                      <Skeleton className="h-24 motion-reduce:animate-none" />
+                      <Skeleton className="h-24 motion-reduce:animate-none" />
+                    </div>
+                  )}
+                  {query.data?.length === 0 && <p className="rounded-md border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{queue.empty}</p>}
+                  {Boolean(query.data?.length) && (
+                    <ul aria-labelledby={`queue-${queue.key}`} className="divide-y rounded-md border">
+                      {query.data.map((row) => {
+                        const name = row.full_name || row.email;
+                        const action = busy[`${queue.key}:${row.id}`];
+                        return (
+                          <li key={row.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="break-all font-medium">{name}</h3>
+                                {row.review_type === "profile_change" && <Badge variant="secondary">Profile update</Badge>}
+                              </div>
+                              {row.email !== name && <p className="break-all text-sm text-muted-foreground">{row.email}</p>}
+                              {row.signup_cf_id && <SignupHandles row={row} />}
+                              {queue.provider && <HandleLink provider={queue.provider} handle={row[queue.field]} />}
+                            </div>
+                            <div className="flex shrink-0 flex-wrap gap-2">
+                              {queue.provider ? (
+                                <>
+                                  <Button type="button" className="min-h-11 touch-manipulation" disabled={Boolean(action)}
+                                    aria-label={`Verify ${queue.label} for ${name}`}
+                                    onClick={(event) => void decide(queue, row, true, event.currentTarget)}>
+                                    {action === "approve" ? "Verifying…" : "Verify"}
+                                  </Button>
+                                  <Button type="button" variant="outline" className="min-h-11 touch-manipulation" disabled={Boolean(action)}
+                                    aria-label={`Reject ${queue.label} for ${name}`}
+                                    onClick={(event) => openReview(queue, row, "reject", event.currentTarget)}>
+                                    Reject
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button type="button" variant="outline" className="min-h-11 touch-manipulation" disabled={Boolean(action)}
+                                  aria-label={`Review ${name}`} onClick={(event) => openReview(queue, row, "inspect", event.currentTarget)}>
+                                  Review
+                                </Button>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+          );
+        })}
+      </Tabs>
+
+      <Dialog open={Boolean(review)} onOpenChange={(open) => { if (!open && !dialogBusy) setReview(null); }}>
+        {review && (
+          <DialogContent
+            className="w-[calc(100%-2rem)] max-w-lg rounded-lg motion-reduce:animate-none [&>button]:-right-0.5 [&>button]:top-0 [&>button]:flex [&>button]:size-11 [&>button]:items-center [&>button]:justify-center"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const trigger = reviewTrigger.current;
+              if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+              else queueHeading.current?.focus({ preventScroll: true });
+            }}
+          >
+            <DialogHeader className="pr-4">
+              <DialogTitle>
+                {rejecting ? (review.queue.provider ? `Reject ${review.queue.label} request?` : profileReview ? "Reject profile update?" : "Reject this signup?")
+                  : profileReview ? "Review profile update" : "Review signup"}
+              </DialogTitle>
+              <DialogDescription>
+                {rejecting ? (review.queue.provider ? "This clears the submitted handle. The member can submit it again."
+                  : profileReview ? "The prior name is restored and the account stays active." : "This removes the application. The applicant can register again.")
+                  : profileReview ? "Check the proposed name before approving the update."
+                    : combinedSignup ? "Check the MIST ID card and both judge profiles before approving."
+                      : "Check the applicant’s MIST ID card before approving."}
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="min-w-0 space-y-2">
+              <p className="break-all font-medium">{review.row.full_name || review.row.email}</p>
+              <p className="break-all text-sm text-muted-foreground">{review.row.email}</p>
+              {review.queue.provider && <HandleLink provider={review.queue.provider} handle={review.row[review.queue.field]} />}
+              {profileReview && (
+                <dl className="space-y-1 text-sm text-muted-foreground">
+                  <dt className="font-medium">Previous name</dt>
+                  <dd className="break-all">{review.row.prior_full_name || "Not provided"}</dd>
+                </dl>
+              )}
+              {!rejecting && !profileReview && (
+                <>
+                  <p className="break-words text-sm text-muted-foreground">
+                    MIST ID {review.row.mist_id || "not provided"}{review.row.batch_name && ` · ${review.row.batch_name}`}
+                  </p>
+                  {combinedSignup && <SignupHandles row={review.row} />}
+                  {review.row.mist_id_card ? (
+                    <Image src={review.row.mist_id_card} alt="Submitted MIST student ID card" width={600} height={400}
+                      unoptimized={Boolean(storageBase && review.row.mist_id_card.startsWith(`${storageBase}/storage/v1/object/public/`))}
+                      referrerPolicy="no-referrer" className="max-h-80 w-full rounded-md border bg-muted object-contain" />
+                  ) : <p className="text-sm text-muted-foreground">MIST ID card unavailable.</p>}
+                </>
+              )}
+            </div>
+            {reviewError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{reviewError.message}</p>}
+            <DialogFooter className="gap-2 sm:gap-0">
+              {stale ? (
+                <Button type="button" className="min-h-11" onClick={() => setReview(null)}>Back to queue</Button>
+              ) : (
+                <>
+                  <Button type="button" variant="outline" className="min-h-11 touch-manipulation" disabled={Boolean(dialogBusy)}
+                    onClick={() => {
+                      setReviewError(null);
+                      if (!rejecting) setReview({ ...review, mode: "reject" });
+                      else if (!review.queue.provider) setReview({ ...review, mode: "inspect" });
+                      else setReview(null);
+                    }}>
+                    {rejecting ? "Cancel" : "Reject"}
+                  </Button>
+                  <Button type="button" variant={rejecting ? "destructive" : "default"} className="min-h-11 touch-manipulation"
+                    disabled={Boolean(dialogBusy)} onClick={() => void decide(review.queue, review.row, !rejecting)}>
+                    {dialogBusy ? (rejecting ? "Rejecting…" : "Approving…")
+                      : rejecting ? "Confirm rejection"
+                        : profileReview ? "Approve update" : combinedSignup ? "Approve account and handles" : "Approve account"}
+                  </Button>
+                </>
+              )}
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
+    </main>
+  );
 }
