@@ -1,19 +1,19 @@
 "use client";
 
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { ExternalLink, Mail, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import ProgressLink from "@/components/ProgressLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import VerificationEmailSettings from "./VerificationEmailSettings";
-import { verificationRequest } from "./verification-api";
+import { verificationRequest } from "@/lib/verification-api";
 
 const queues = [
   { key: "users", label: "Account review", path: "auth/user/pendings", empty: "No account reviews are pending." },
@@ -78,7 +78,10 @@ function reviewBody(queue, row, approved) {
 }
 
 function successMessage(queue, row, approved) {
-  if (queue.provider) return `${queue.label} ${approved ? "verified" : "rejected"}.`;
+  if (queue.provider) {
+    if (!approved && row.replacement) return "Replacement rejected. The verified handle stays active.";
+    return `${queue.label} ${approved ? "verified" : "rejected"}.`;
+  }
   if (row.review_type === "profile_change") return approved ? "Profile update approved." : "Profile update rejected. Account retained.";
   if (!approved) return "Signup rejected.";
   return row.signup_cf_id ? "Account approved and both handles verified." : "Account approved.";
@@ -168,6 +171,7 @@ export default function AdminDashboardClient() {
   const dialogBusy = review && busy[`${review.queue.key}:${review.row.id}`];
   const profileReview = review?.row.review_type === "profile_change";
   const combinedSignup = Boolean(review?.row.signup_cf_id);
+  const canReject = review?.queue.provider || combinedSignup || profileReview;
   const rejecting = review?.mode === "reject";
   const stale = reviewError?.code === "REVIEW_STALE";
 
@@ -178,13 +182,17 @@ export default function AdminDashboardClient() {
           <h1 className="text-3xl font-semibold tracking-tight">Verification</h1>
           <p className="text-sm text-muted-foreground">Review new accounts, profile changes, and judge handles.</p>
         </div>
-        <VerificationEmailSettings />
+        <Button asChild variant="outline" className="min-h-11 touch-manipulation">
+          <ProgressLink href="/profile#verification-email-settings">
+            <Mail aria-hidden="true" /> Email settings
+          </ProgressLink>
+        </Button>
       </header>
 
       {setupRequired && (
         <div role="status" className="space-y-1 rounded-md border bg-muted/40 p-4 text-sm">
           <p className="font-medium">Verification setup required</p>
-          <p className="text-muted-foreground">Apply the admin verification database migration to finish setting up signup and email notifications. Existing requests are available below.</p>
+          <p className="text-muted-foreground">Apply the admin verification migrations to finish setup. Existing requests are available below.</p>
         </div>
       )}
 
@@ -292,10 +300,10 @@ export default function AdminDashboardClient() {
             <DialogHeader className="pr-4">
               <DialogTitle>
                 {rejecting ? (review.queue.provider ? `Reject ${review.queue.label} request?` : profileReview ? "Reject profile update?" : "Reject this signup?")
-                  : profileReview ? "Review profile update" : "Review signup"}
+                  : profileReview ? "Review profile update" : combinedSignup ? "Review signup" : "Review account"}
               </DialogTitle>
               <DialogDescription>
-                {rejecting ? (review.queue.provider ? "This clears the submitted handle. The member can submit it again."
+                {rejecting ? (review.queue.provider ? (review.row.replacement ? "The member’s verified handle stays active." : "This clears the submitted handle. The member can submit it again.")
                   : profileReview ? "The prior name is restored and the account stays active." : "This removes the application. The applicant can register again.")
                   : profileReview ? "Check the proposed name before approving the update."
                     : combinedSignup ? "Check the MIST ID card and both judge profiles before approving."
@@ -333,7 +341,7 @@ export default function AdminDashboardClient() {
                 <Button type="button" className="min-h-11" onClick={() => setReview(null)}>Back to queue</Button>
               ) : (
                 <>
-                  <Button type="button" variant="outline" className="min-h-11 touch-manipulation" disabled={Boolean(dialogBusy)}
+                  {canReject && <Button type="button" variant="outline" className="min-h-11 touch-manipulation" disabled={Boolean(dialogBusy)}
                     onClick={() => {
                       setReviewError(null);
                       if (!rejecting) setReview({ ...review, mode: "reject" });
@@ -341,7 +349,7 @@ export default function AdminDashboardClient() {
                       else setReview(null);
                     }}>
                     {rejecting ? "Cancel" : "Reject"}
-                  </Button>
+                  </Button>}
                   <Button type="button" variant={rejecting ? "destructive" : "default"} className="min-h-11 touch-manipulation"
                     disabled={Boolean(dialogBusy)} onClick={() => void decide(review.queue, review.row, !rejecting)}>
                     {dialogBusy ? (rejecting ? "Rejecting…" : "Approving…")

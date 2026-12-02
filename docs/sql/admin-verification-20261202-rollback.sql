@@ -2,6 +2,9 @@
 -- Roll back the application before running this script.
 begin;
 
+set local lock_timeout = '5s';
+lock table public.signup_handle_reviews, public.verification_email_settings, public.verification_email_outbox in access exclusive mode;
+
 do $$
 begin
   if exists (select 1 from public.signup_handle_reviews) then

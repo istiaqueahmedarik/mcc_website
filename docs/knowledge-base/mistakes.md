@@ -1,4 +1,10 @@
 
+## 2026-12-02 - Verification replacements need the accepted identity
+
+Ordinary name changes entered the same queue as registrations without recording the prior name. A rejection could delete an existing account. Standalone handle changes also overwrote the verified handle before the replacement was approved. Record prior names and retain verified handles while replacements are pending. Older requests with ambiguous provenance remain reviewable. A recorded signup can also have classroom records before account approval, so the rejection transaction checks for active enrollments and pending links before deletion.
+
+Audit every submission surface and retry path for verification mail. The student dashboard had been calling two missing provider routes. Clearing the recipient and exhausting an SMTP retry limit also cleared unsent alerts. The outbox now retains those alerts and tests cover each category and paused delivery.
+
 ## 2026-12-02 - Verification migration gap blocked existing queues
 
 The first verification fixture applied the new tables before every run. An older database then returned errors for every queue because even legacy reviews referenced the new signup table. The setup command also assumed the API's `DATABASE_URL` was exported to the shell, while local Bun launches read it from `server/.env.local`.

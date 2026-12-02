@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import sql from "../db";
 import { isEmailConfigured } from "../sendEmail";
+import { enqueuePendingVerificationSummary } from "../services/verificationEmail";
 import { readVerificationSchema, verificationSetupRequired } from "../services/verificationSchema";
 import { isAdminUser } from "../utils/isAdminUser";
 
@@ -26,7 +27,8 @@ export async function updateVerificationEmailSettings(c: Context) {
   try {
     if (!(await isAdminUser(c))) return c.json({ error: "Admin access required" }, 403);
     c.header("Cache-Control", "no-store");
-    if (!(await readVerificationSchema(sql)).email_ready) return c.json(verificationSetupRequired, 503);
+    const schema = await readVerificationSchema(sql);
+    if (!schema.email_ready) return c.json(verificationSetupRequired, 503);
     const body = await c.req.json().catch(() => null);
     const input = body?.notification_email;
     if (input !== null && typeof input !== "string") {
@@ -37,12 +39,12 @@ export async function updateVerificationEmailSettings(c: Context) {
       return c.json({ error: "Enter a valid email address" }, 400);
     }
     await sql.begin(async (tx) => {
+      await tx`insert into public.verification_email_settings (singleton) values (true) on conflict (singleton) do nothing`;
+      const [previous] = await tx`select notification_email from public.verification_email_settings where singleton for update`;
       await tx`
-        insert into public.verification_email_settings (notification_email) values (${email})
-        on conflict (singleton) do update
-        set notification_email = excluded.notification_email, updated_at = now()
+        update public.verification_email_settings set notification_email = ${email}, updated_at = now() where singleton
       `;
-      if (!email) await tx`delete from public.verification_email_outbox`;
+      if (email && !previous.notification_email) await enqueuePendingVerificationSummary(tx, schema);
     });
     return c.json(emailSettings(email));
   } catch {

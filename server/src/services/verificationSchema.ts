@@ -8,12 +8,24 @@ export const verificationSetupRequired = {
 };
 
 export async function readVerificationSchema(db: Database) {
-  const [state] = await db<{ signup_ready: boolean; email_ready: boolean }[]>`
+  const [state] = await db<{ signup_ready: boolean; email_ready: boolean; handle_changes_ready: boolean }[]>`
     select to_regclass('public.signup_handle_reviews') is not null as signup_ready,
       to_regclass('public.verification_email_settings') is not null
-        and to_regclass('public.verification_email_outbox') is not null as email_ready
+        and to_regclass('public.verification_email_outbox') is not null as email_ready,
+      to_regclass('public.judge_handle_change_requests') is not null as handle_changes_ready
   `;
   return state;
+}
+
+export async function supportsStandaloneProfileReviews(db: Database) {
+  const [row] = await db<{ supported: boolean }[]>`
+    select exists (
+      select 1 from pg_attribute
+      where attrelid = to_regclass('public.global_form_profile_reviews')
+        and attname = 'response_id' and not attnotnull and not attisdropped
+    ) as supported
+  `;
+  return row.supported;
 }
 
 export function excludeCombinedSignups(db: Database, signupReady: boolean) {

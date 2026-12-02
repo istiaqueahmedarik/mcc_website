@@ -325,7 +325,7 @@ export const pendingUser = async (c: any) => {
       where u.granted = false and u.is_pre_enrolled is not true
       order by u.created_at desc, u.id
     `;
-    return c.json({ result, setup_required: !schema.signup_ready || !schema.email_ready });
+    return c.json({ result, setup_required: !schema.signup_ready || !schema.email_ready || !schema.handle_changes_ready });
   } catch (error) {
     console.error("Failed to load account reviews", (error as { code?: string })?.code || "UNKNOWN");
     return c.json({ error: "Unable to load account reviews" }, 500);
@@ -350,6 +350,15 @@ export const rejectUser = async (c: any) => {
       if (!user || user.granted !== false || (reviewType && user.account_review_origin !== reviewType) ||
           (reviewedName !== undefined && reviewedName !== user.full_name)) return null;
       if (user.account_review_origin === "signup") {
+        const { signup_ready } = await readVerificationSchema(tx);
+        const applications = signup_ready
+          ? await tx`select user_id from public.signup_handle_reviews where user_id = ${userId}`
+          : [];
+        if (!applications.length) return { error: "This earlier request may belong to an existing account. The account was kept.", code: "EARLIER_REVIEW" };
+        const [enrollment] = await tx`
+          select 1 from classroom_students where student_id = ${userId} or claimed_user_id = ${userId} limit 1
+        `;
+        if (enrollment) return { error: "This applicant has a classroom enrollment or a pending link. The application was kept.", code: "CLASSROOM_ENROLLMENT" };
         await tx`delete from users where id = ${userId}`;
         return { id: user.id, email: user.email, full_name: user.full_name, review_type: "signup" };
       }
@@ -375,6 +384,7 @@ export const rejectUser = async (c: any) => {
       return { id: user.id, email: user.email, full_name: priorName, review_type: "profile_change" };
     });
     if (!result) return c.json({ error: "Review state changed. Open the latest request before reviewing again.", code: "REVIEW_STALE" }, 409);
+    if ("error" in result) return c.json(result, 409);
     if (result.review_type === "profile_change") return c.json({ result: [{ id: result.id, review_type: result.review_type }] });
     void sendEmail(
       result.email,

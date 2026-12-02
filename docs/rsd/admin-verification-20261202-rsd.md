@@ -11,3 +11,10 @@ The admin dashboard currently reloads every queue after a provider decision. New
 - Verify against disposable PostgreSQL and synthetic browser accounts. Document the ordered migration and local start commands.
 
 The review uses the provider profile links and the club's existing manual verification process. Pending signup handles stay private until approval. Existing provider flags and memberships require no backfill.
+
+## Profile settings and data preservation follow-up
+
+- Move recipient editing to the administrator's own profile. The verification dashboard links to that section.
+- Queue alerts for every new signup, ordinary or form-based profile review, and Codeforces or VJudge request. When delivery starts, include any waiting review categories that have no queued alert. Keep pending alerts while delivery is paused and retry failures until the mail server accepts them.
+- Keep the verified provider handle active while a replacement is reviewed. Rejection discards the replacement. A name review records the original name and restores it on rejection, preserving the account and its other fields. Older account requests with ambiguous provenance remain available for approval. Signup rejection deletes only a recorded application without a classroom enrollment or a pending classroom link.
+- Apply only additive verification migrations to the hosted database. Exercise application writes and both API routes with disposable data under a production build and nginx.

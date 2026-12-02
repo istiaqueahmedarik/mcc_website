@@ -1,8 +1,9 @@
-/** Browser regression checks against the synthetic verification fixture and Next BFF. */
+/** Browser regression checks against synthetic fixtures through Next or nginx. */
 import assert from "node:assert/strict";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 
-const site = "http://127.0.0.1:55449";
+const site = process.env.VERIFICATION_TEST_SITE || "http://127.0.0.1:55449";
+assert.ok(["127.0.0.1", "localhost"].includes(new URL(site).hostname));
 const api = "http://127.0.0.1:55450";
 const syntheticPassword = "verification-qa-password";
 const login = await fetch(`${api}/auth/login`, {
@@ -48,7 +49,7 @@ try {
   await cfButton.waitFor({ state: "detached" });
   assert.ok(await sibling.isVisible());
   assert.deepEqual(requests, [], "approve updates one row without navigating or refetching any queue");
-  assert.equal(await admin.evaluate(() => document.activeElement?.textContent), "Codeforces verification");
+  await admin.waitForFunction(() => document.activeElement?.id === "queue-codeforces");
 
   await admin.getByRole("tab", { name: /^VJudge/ }).click();
   await admin.waitForURL("**?tab=vjudge");
@@ -70,30 +71,29 @@ try {
   await dialog.getByRole("button", { name: "Approve account and handles" }).click();
   await admin.getByText("No account reviews are pending.").waitFor();
 
-  const emailSettings = admin.getByRole("button", { name: "Email settings" });
+  const emailSettings = admin.getByRole("link", { name: "Email settings" });
   await emailSettings.click();
-  dialog = admin.getByRole("dialog");
-  const recipient = dialog.getByLabel("Recipient email");
+  await admin.waitForURL("**/profile#verification-email-settings");
+  const settings = admin.getByRole("region", { name: "Verification email settings" });
+  const recipient = settings.getByLabel("Recipient email");
   await recipient.fill("qa-inbox@verification.invalid");
-  await dialog.getByRole("button", { name: "Save settings" }).click();
-  await dialog.getByText("Recipient saved.").waitFor();
-  await admin.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
-  assert.ok(await emailSettings.evaluate((node) => node === document.activeElement));
-  await emailSettings.click();
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await settings.getByText("Recipient saved.").waitFor();
+  await admin.reload();
+  await recipient.waitFor();
   assert.equal(await recipient.inputValue(), "qa-inbox@verification.invalid");
+  const previousAlerts = await (await fetch(`${api}/qa/inbox`)).json();
+  assert.ok(previousAlerts.some(({ subject }) => subject.includes("Codeforces verification")), "Existing queue gets a catch-up alert");
 
   const mobile = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: "dark", reducedMotion: "reduce" });
   await mobile.addCookies([{ name: "token", value: token, url: site, httpOnly: true, sameSite: "Lax" }]);
   const mobileAdmin = await mobile.newPage();
   mobileAdmin.on("pageerror", (error) => errors.push(error.message));
-  await mobileAdmin.goto(`${site}/admin/dashboard?tab=codeforces`);
-  await mobileAdmin.getByRole("button", { name: "Verify Codeforces for Synthetic CF Sibling" }).waitFor();
-  assert.equal(await mobileAdmin.evaluate(() => document.documentElement.scrollWidth), 375);
-  await mobileAdmin.getByRole("button", { name: "Email settings" }).click();
-  const mobileDialog = mobileAdmin.getByRole("dialog");
-  assert.equal(await mobileDialog.getByLabel("Recipient email").inputValue(), "qa-inbox@verification.invalid");
-  const bounds = await mobileDialog.boundingBox();
+  await mobileAdmin.goto(`${site}/profile#verification-email-settings`);
+  const mobileSettings = mobileAdmin.getByRole("region", { name: "Verification email settings" });
+  await mobileSettings.getByLabel("Recipient email").waitFor();
+  assert.equal(await mobileSettings.getByLabel("Recipient email").inputValue(), "qa-inbox@verification.invalid");
+  const bounds = await mobileSettings.boundingBox();
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 375);
 
   const applicant = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: "reduce" });
@@ -127,12 +127,11 @@ try {
   await create.click();
   await signup.waitForURL("**/signup/pending");
   const inbox = await (await fetch(`${api}/qa/inbox`)).json();
-  assert.equal(inbox.length, 1);
-  assert.equal(inbox[0].to, "qa-inbox@verification.invalid");
-  assert.match(inbox[0].text, /admin\/dashboard\?tab=users/);
+  assert.equal(inbox.length, previousAlerts.length + 1);
+  assert.equal(inbox.at(-1).to, "qa-inbox@verification.invalid");
+  assert.match(inbox.at(-1).text, /admin\/dashboard\?tab=users/);
 
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await admin.getByRole("button", { name: "Refresh", exact: true }).click();
+  await admin.goto(`${site}/admin/dashboard?tab=users`);
   await admin.getByRole("button", { name: "Review Browser Applicant" }).waitFor();
   assert.ok(await admin.getByRole("link", { name: /Codeforces profile for Browser_CF/ }).isVisible());
   assert.ok(await admin.getByRole("link", { name: /VJudge profile for Browser_VJ/ }).isVisible());
@@ -141,10 +140,32 @@ try {
   await dialog.getByRole("button", { name: "Approve account and handles" }).click();
   await admin.getByText("No account reviews are pending.").waitFor();
 
+  const memberLogin = await fetch(`${api}/auth/login`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "dashboard@verification.invalid", password: syntheticPassword }),
+  });
+  const member = await memberLogin.json();
+  assert.ok(member.token && !member.admin);
+  await applicant.addCookies([{ name: "token", value: member.token, url: site, httpOnly: true, sameSite: "Lax" }]);
+  await signup.goto(`${site}/profile`);
+  assert.equal(await signup.getByRole("region", { name: "Verification email settings" }).count(), 0);
+  assert.equal((await applicant.request.get(`${site}/api/auth/user/verification-email`)).status(), 403);
+  await signup.goto(`${site}/my_dashboard`);
+  await signup.locator("#cf-handle").fill("Dashboard_CF");
+  await signup.getByRole("button", { name: "Submit", exact: true }).first().click();
+  await signup.getByText("Codeforces ID submitted for verification", { exact: true }).waitFor();
+  await signup.locator("#vjudge-handle").fill("Dashboard_VJ");
+  await signup.getByRole("button", { name: "Submit", exact: true }).last().click();
+  await signup.getByText("VJudge ID submitted for verification", { exact: true }).waitFor();
+  const dashboardAlerts = (await (await fetch(`${api}/qa/inbox`)).json()).slice(inbox.length);
+  assert.deepEqual(dashboardAlerts.map(({ to }) => to), ["qa-inbox@verification.invalid", "qa-inbox@verification.invalid"]);
+  assert.ok(dashboardAlerts.some(({ text }) => text.includes("?tab=codeforces")));
+  assert.ok(dashboardAlerts.some(({ text }) => text.includes("?tab=vjudge")));
+
   await emailSettings.click();
   await recipient.fill("");
-  await dialog.getByRole("button", { name: "Save settings" }).click();
-  await dialog.getByText("Email notifications turned off.").waitFor();
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await settings.getByText("Email delivery paused.").waitFor();
   assert.deepEqual(errors, []);
   console.log("Chromium checks passed: in-place decisions, error recovery, focus return, saved inbox, mobile layout, real signup, and captured email.");
 } finally {

@@ -1,6 +1,6 @@
 /** Manual schema check and migration using the same DATABASE_URL as Bun's API. */
 import postgres from "postgres";
-import { readVerificationSchema } from "../src/services/verificationSchema";
+import { readVerificationSchema, supportsStandaloneProfileReviews } from "../src/services/verificationSchema";
 
 async function run(mode: "--check" | "--apply") {
   const connectionString = process.env.DATABASE_URL;
@@ -37,8 +37,17 @@ async function run(mode: "--check" | "--apply") {
       await db.unsafe(await migration.text()).simple();
       schema = await readVerificationSchema(db);
     }
-    if (!schema.signup_ready || !schema.email_ready) {
+    if (mode === "--apply" && schema.signup_ready && schema.email_ready && !schema.handle_changes_ready) {
+      const migration = Bun.file(new URL("../../docs/sql/admin-verification-handle-changes-20261202.sql", import.meta.url));
+      await db.unsafe(await migration.text()).simple();
+      schema = await readVerificationSchema(db);
+    }
+    if (!schema.signup_ready || !schema.email_ready || !schema.handle_changes_ready) {
       console.error("The admin verification migration is required. Run bun run verification:db --apply against the intended database.");
+      return false;
+    }
+    if (!(await supportsStandaloneProfileReviews(db))) {
+      console.error("Apply docs/sql/global-form-response-deletion-20261121.sql to enable standalone profile name reviews.");
       return false;
     }
     console.log("Admin verification database schema is ready.");

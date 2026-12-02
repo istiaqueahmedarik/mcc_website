@@ -2,9 +2,9 @@
 
 ## 2026-12-02 - Unified signup verification and admin queue email
 
-`/signup` collects Codeforces and VJudge handles. `/admin/dashboard` reviews the application and both handles together. Existing member requests retain their Codeforces and VJudge tabs. The dashboard also owns the shared notification recipient, with email delivery handled by the Bun worker in `server/src/services/verificationEmail.ts`.
+`/signup` collects Codeforces and VJudge handles. `/admin/dashboard` reviews the application and both handles together. Existing member requests retain their Codeforces and VJudge tabs. The admin's `/profile` owns the shared notification recipient. The Bun worker delivers alerts from `server/src/services/verificationEmail.ts`.
 
-Apply `docs/sql/admin-verification-20261202.sql` before deploying. See `docs/rsd/admin-verification-20261202-rsd.md` for scope, `docs/features/admin-verification.md` for local commands, and `docs/reviews/admin-verification-20261202.md` for evidence.
+Apply `docs/sql/admin-verification-20261202.sql` followed by `docs/sql/admin-verification-handle-changes-20261202.sql` before deploying. See `docs/rsd/admin-verification-20261202-rsd.md` for scope, `docs/features/admin-verification.md` for local commands, and `docs/reviews/admin-verification-20261202.md` for evidence.
 
 `bun run verification:db --check` in `server/` checks the configured API database and `--apply` is the manual migration command. Existing queues and global form reviews continue operating during setup.
 
@@ -181,7 +181,7 @@ Applies when:
 Maintaining profile identity edits, `POST /user/basic/set`, verification status presentation, or the `/auth/user/pendings`, `/auth/user/accept`, and `/auth/user/reject` admin workflow.
 
 Do not overgeneralize:
-Changing phone, batch, profile picture, trainer biography, or social links does not reset account verification. This feature does not add a separate verification table, verification history, or notification email when a name change enters review.
+Changing phone, batch, profile picture, trainer biography, or social links preserves account verification. The December verification update records the prior and proposed name in `global_form_profile_reviews` and queues an admin alert when name review starts. [Verification guide](../features/admin-verification.md)
 
 ## 2026-08-17 - trainer-student-context-menu-simplification-20260817 - Implemented Entry Points
 

@@ -36,6 +36,7 @@ async function prepareDatabase() {
     for (const path of [
       "../tests/fixtures/global-forms-baseline.sql",
       "../../docs/sql/global-admin-forms-20261115.sql",
+      "../../docs/sql/global-form-response-deletion-20261121.sql",
     ]) {
       const data = await Bun.file(new URL(path, import.meta.url)).text();
       await connection.unsafe(data).simple();
@@ -54,6 +55,17 @@ function applyVerificationMigration() {
   const result = schemaCommand("--apply");
   assert.equal(result.exitCode, 0, result.stderr.toString());
   assert.match(result.stdout.toString(), /schema is ready/);
+}
+
+async function existingData() {
+  const [snapshot] = await sql`
+    select
+      (select jsonb_agg(to_jsonb(u) order by u.id) from users u) as accounts,
+      (select jsonb_agg(to_jsonb(r) order by r.id) from global_form_responses r) as form_responses,
+      (select jsonb_agg(to_jsonb(p) order by p.id) from global_form_profile_reviews p) as profile_reviews,
+      (select jsonb_agg(to_jsonb(s) order by s.id) from classroom_students s) as enrollments
+  `;
+  return snapshot;
 }
 
 async function account(name: string, email: string, flags = {}) {
@@ -100,6 +112,7 @@ async function runBeforeMigrationChecks() {
 
   const admin = await account("Setup Admin", "setup-admin@verification.invalid", { admin: true });
   const member = await account("Existing Member", "setup-member@verification.invalid");
+  await sql`insert into classroom_students (student_id, enrollment_status) values (${member.id}, 'active')`;
   const earlier = await account("Earlier Signup", "before-migration@verification.invalid", { granted: false });
   const pending = await request(pendingPath, admin.token);
   assert.equal(pending.status, 200);
@@ -162,10 +175,11 @@ async function runChecks() {
     select relrowsecurity, has_table_privilege('anon', oid, 'SELECT') as anon_read,
       has_table_privilege('authenticated', oid, 'UPDATE') as authenticated_write
     from pg_class where oid in (
-      'signup_handle_reviews'::regclass, 'verification_email_settings'::regclass, 'verification_email_outbox'::regclass
+      'signup_handle_reviews'::regclass, 'verification_email_settings'::regclass, 'verification_email_outbox'::regclass,
+      'judge_handle_change_requests'::regclass
     )
   `;
-  assert.equal(acl.length, 3);
+  assert.equal(acl.length, 4);
   assert.ok(acl.every((row) => row.relrowsecurity && !row.anon_read && !row.authenticated_write));
   assert.equal((await request(settingsPath)).status, 401);
   assert.equal((await request(settingsPath, member.token)).status, 403);
@@ -177,6 +191,8 @@ async function runChecks() {
   assert.equal((await request(settingsPath, admin.token)).data.notification_email, "inbox@verification.invalid");
   const cookieResponse = await app.request(settingsPath, { headers: { Cookie: `token=${admin.token}` } });
   assert.equal(cookieResponse.status, 200);
+  assert.deepEqual((await sql`select kinds from verification_email_outbox`).map((message) => message.kinds), [["signup"]]);
+  await sendQueuedVerificationEmails(async (to) => to === "inbox@verification.invalid");
 
   const email = "applicant@verification.invalid";
   await sql`
@@ -207,15 +223,23 @@ async function runChecks() {
   assert.deepEqual(pendingUser, { granted: false, cf_id: null, vjudge_id: null });
   const [claim] = await sql`select claimed_user_id, enrollment_status from classroom_students where student_id = ${placeholder.id}`;
   assert.deepEqual(claim, { claimed_user_id: userId, enrollment_status: "link_pending" });
+  const reject = () => request("/auth/user/reject", admin.token, { userId, reviewType: "signup" });
+  assert.equal((await reject()).data.code, "CLASSROOM_ENROLLMENT");
+  assert.deepEqual((await sql`select claimed_user_id, enrollment_status from classroom_students where student_id = ${placeholder.id}`)[0], claim);
+  await sql`update classroom_students set student_id = ${userId}, claimed_user_id = null, enrollment_status = 'active' where student_id = ${placeholder.id}`;
+  assert.equal((await reject()).data.code, "CLASSROOM_ENROLLMENT");
+  assert.equal((await sql`select enrollment_status from classroom_students where student_id = ${userId}`)[0].enrollment_status, "active");
   assert.deepEqual((await sql`select kinds from verification_email_outbox`).map((message) => message.kinds), [["signup"]]);
   const applicant = await request("/auth/login", undefined, { email, password });
   assert.equal((await request("/user/cf/set", applicant.data.token, { cf_id: "Different_CF" })).status, 403);
   assert.equal((await request("/user/vjudge/set", applicant.data.token, { vjudge_id: "Different_VJ" })).status, 403);
 
   const notifications: { to: string; subject: string; text: string }[] = [];
-  await sendQueuedVerificationEmails(async () => false);
-  assert.equal((await sql`select attempts from verification_email_outbox`)[0].attempts, 1);
-  await sql`update verification_email_outbox set next_attempt_at = now()`;
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    await sendQueuedVerificationEmails(async () => false);
+    assert.equal((await sql`select attempts from verification_email_outbox`)[0].attempts, attempt);
+    await sql`update verification_email_outbox set next_attempt_at = now()`;
+  }
   const deliver = async (to: string, subject: string, text: string) => {
     notifications.push({ to, subject, text });
     return true;
@@ -248,19 +272,31 @@ async function runChecks() {
   const [approved] = await sql`select granted, cf_id, vjudge_id, cf_verified, vjudge_verified from users where id = ${userId}`;
   assert.deepEqual(approved, { granted: true, cf_id: "Signup_CF", vjudge_id: "Signup_VJ", cf_verified: true, vjudge_verified: true });
   assert.equal((await sql`select user_id from signup_handle_reviews where user_id = ${userId}`).length, 0);
+  assert.equal((await request("/auth/user/reject", admin.token, { userId: earlier.id })).data.code, "EARLIER_REVIEW");
+  assert.equal((await sql`select granted from users where id = ${earlier.id}`)[0].granted, false);
   assert.equal((await request("/auth/user/accept", admin.token, { userId: earlier.id })).status, 200);
   assert.equal((await request("/auth/user/reject", admin.token, { userId: placeholder.id })).status, 409);
 
   const legacyHandle = { user_id: member.id, verified: true, handle: "Legacy_CF" };
   const providerPath = "/user/cf/verify";
-  assert.equal((await request("/user/cf/set", member.token, { cf_id: " Legacy_CF " })).status, 200);
+  const replacement = await request("/user/cf/set", member.token, { cf_id: " Legacy_CF " });
+  assert.equal(replacement.status, 200);
+  assert.equal(replacement.data.result.cf_id, "Linked_CF");
+  assert.equal(replacement.data.pending_handle, "Legacy_CF");
   assert.equal((await request("/user/cf/set", member.token, { cf_id: "legacy_cf" })).status, 200);
+  assert.equal((await request("/user/cf/pending", admin.token)).data.result[0].cf_id, "Legacy_CF");
+  assert.deepEqual((await request("/user/judge-handle-changes", member.token)).data.result, { cf: "Legacy_CF" });
+  assert.deepEqual((await request("/user/judge-handle-changes", admin.token)).data.result, {});
+  assert.equal((await request("/auth/signup", undefined, application("reserved@verification.invalid", "linked_cf", "Unique_VJ"))).status, 409);
   assert.deepEqual((await sql`select kinds from verification_email_outbox`).map((message) => message.kinds), [["cf"]]);
   assert.equal((await request(providerPath, admin.token, { ...legacyHandle, handle: "Linked_CF" })).data.code, "REVIEW_STALE");
   assert.equal((await request(providerPath, member.token, legacyHandle)).status, 403);
   assert.equal((await request(providerPath, admin.token, legacyHandle)).data.result.cf_verified, true);
   assert.equal((await request("/user/vjudge/set", member.token, { vjudge_id: "Legacy_VJ" })).status, 200);
-  assert.equal((await request("/user/vjudge/verify", admin.token, { user_id: member.id, verified: false, handle: "Legacy_VJ" })).data.result.vjudge_id, null);
+  const rejectedVJ = await request("/user/vjudge/verify", admin.token, { user_id: member.id, verified: false, handle: "Legacy_VJ" });
+  assert.equal(rejectedVJ.data.result.vjudge_id, "Linked_VJ");
+  assert.equal(rejectedVJ.data.result.vjudge_verified, true);
+  assert.deepEqual((await request("/user/judge-handle-changes", member.token)).data.result, {});
 
   const collisions = await Promise.all([
     request("/auth/signup", undefined, application("one@verification.invalid", "Contested_CF", "First_VJ")),
@@ -296,10 +332,33 @@ async function runChecks() {
   const [retained] = await sql`select granted, cf_id, vjudge_id from users where id = ${formStudent.id}`;
   assert.deepEqual(retained, { granted: true, cf_id: "Form_CF", vjudge_id: "Form_VJ" });
 
+  const nameEdit = await request("/user/basic/set", member.token, { full_name: "Proposed Name", phone: "1234" });
+  assert.equal(nameEdit.status, 200);
+  assert.equal((await request("/user/basic/set", member.token, { full_name: "Latest Proposed Name" })).status, 200);
+  const [profileReview] = await sql`
+    select response_id, prior_values, proposed_values from global_form_profile_reviews where user_id = ${member.id} and status = 'pending'
+  `;
+  assert.equal(profileReview.response_id, null);
+  assert.equal(profileReview.prior_values.full_name, "Synthetic Member");
+  assert.equal(profileReview.proposed_values.full_name, "Latest Proposed Name");
+  assert.equal((await sql`select id from verification_email_outbox where kinds = array['profile_change']::text[]`).length, 1);
+  assert.equal((await request("/auth/user/reject", admin.token, { userId: member.id, reviewType: "profile_change", reviewedName: "Latest Proposed Name" })).status, 200);
+  const [restoredMember] = await sql`select full_name, phone, granted, cf_verified, vjudge_verified from users where id = ${member.id}`;
+  assert.deepEqual(restoredMember, { full_name: "Synthetic Member", phone: "1234", granted: true, cf_verified: true, vjudge_verified: true });
+
+  const outstanding = (await sql`select id from verification_email_outbox`).length;
   const disabled = await request(settingsPath, admin.token, { notification_email: null });
   assert.equal(disabled.data.notification_email, null);
   assert.equal((await request("/user/cf/set", member.token, { cf_id: "Quiet_CF" })).status, 200);
+  await sendQueuedVerificationEmails(async () => assert.fail("Delivery must pause with an empty recipient"));
+  assert.equal((await sql`select id from verification_email_outbox`).length, outstanding + 1);
+  assert.equal((await request(settingsPath, admin.token, { notification_email: "resume@verification.invalid" })).status, 200);
+  for (let batch = 0; batch < Math.ceil((outstanding + 1) / 5); batch++) await sendQueuedVerificationEmails(deliver);
   assert.equal((await sql`select id from verification_email_outbox`).length, 0);
+  assert.ok(notifications.slice(1).every(({ to }) => to === "resume@verification.invalid"));
+  for (const label of ["Account registration", "Profile update", "Codeforces verification", "VJudge verification"]) {
+    assert.ok(notifications.slice(1).some(({ subject }) => subject.includes(label)));
+  }
   console.log("Verification API checks passed: private signup, classroom claims, stale and concurrent reviews, legacy queues, profile reviews, and notification delivery and retries.");
 }
 
@@ -308,6 +367,7 @@ async function serveFixtures(beforeMigration: boolean) {
   await account("Synthetic CF Member", "cf@verification.invalid", { cf_id: "Legacy_CF", cf_verified: false });
   await account("Synthetic CF Sibling", "second-cf@verification.invalid", { cf_id: "Sibling_CF", cf_verified: false });
   await account("Synthetic VJudge Member", "vj@verification.invalid", { vjudge_id: "Legacy_VJ", vjudge_verified: false });
+  await account("Synthetic Dashboard Member", "dashboard@verification.invalid");
 
   const photos = new Map<string, { data: ArrayBuffer; type: string }>();
   const inbox: { to: string; subject: string; text: string }[] = [];
@@ -367,7 +427,9 @@ try {
     await serveFixtures(beforeMigration);
   } else {
     await runBeforeMigrationChecks();
+    const before = await existingData();
     applyVerificationMigration();
+    assert.deepEqual(await existingData(), before, "Verification migrations preserve existing records");
     await runChecks();
     await sql.end();
   }

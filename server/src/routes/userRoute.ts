@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { jwt } from "hono/jwt";
 import { jwtAuthOptions } from "../utils/jwtAuthOptions";
-import { judgeHandleController } from "../controllers/judgeHandleController";
+import { getOwnJudgeHandleChanges, judgeHandleController } from "../controllers/judgeHandleController";
 import {
   getSchedulesDash,
   getClassroomSettings,
@@ -29,6 +29,7 @@ route.get("/get_shchedules_dash", getSchedulesDash);
 route.get("/classroom-settings", getClassroomSettings);
 route.post("/classroom-settings", updateClassroomSettings);
 route.post("/vjudge_login", loginToVJudgeRoute);
+route.get("/judge-handle-changes", getOwnJudgeHandleChanges);
 for (const provider of ["cf", "vjudge"] as const) {
   const { submit, pending, review } = judgeHandleController(provider);
   route.post(`/${provider}/set`, submit);
