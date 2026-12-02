@@ -24,3 +24,12 @@
 - `bun test` passed 143 tests with a loopback database. Targeted TypeScript checking passed for the verification controllers and services. `npm run lint` finished with zero errors and nine warnings in other client files. `npm run build` and the 18 PR convention tests passed.
 
 Hosted PostgreSQL, live SMTP, real provider accounts, and production deployment remain rollout checks. The browser test collected messages through the worker's synthetic delivery function. The repository-wide server typecheck reports existing project configuration and unrelated source errors.
+
+## Local setup follow-up
+
+The first release reproduced the reported queue error on disposable PostgreSQL when `signup_handle_reviews` was absent. Legacy account and handle queries referenced that table, and new email writes also blocked legacy submissions. The dashboard now keeps existing requests available during setup and shows a migration message for combined signup and email. The command run from `server/` uses the same database environment as the API. [Local guide](../features/admin-verification.md) · [Bun environment loading](https://bun.sh/docs/runtime/environment-variables)
+
+- `bun run server/scripts/verify-admin-verification.ts` passed before and after running the migration command. It checked legacy account, Codeforces, and VJudge decisions, global form submissions, safe signup failure, and email setup feedback on the old schema.
+- Chromium verified that a legacy Codeforces decision worked while the setup banner was visible. After `bun run verification:db --apply`, the same page saved email settings on retry and cleared the setup banner on refresh. The runner also detected the missing migration using only a synthetic `.env.local`.
+- `node client/scripts/verify-admin-verification-browser.mjs` passed again after migration. A separate Chromium check stopped the synthetic API and verified that the dashboard showed a backend connection error while keeping the last successful queue visible.
+- The 143 Bun tests, client lint and build, and targeted TypeScript check passed again. The hosted project remained outside the test setup.

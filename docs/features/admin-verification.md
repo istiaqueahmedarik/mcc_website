@@ -8,17 +8,18 @@ Use **Email settings** to save one shared notification recipient. Save an empty 
 
 Use the regular server and client environment setup from `.env.example`. The backend needs `DATABASE_URL` and `SECRET`. Signup image upload also needs the client's Supabase storage URL and anon key.
 
-1. Apply the classroom pre-enrollment migration (`trainer-student-thread-instant-realtime-20260802.sql`) and the global admin forms migration (`global-admin-forms-20261115.sql`) if the development database does not already have them. Apply the verification migration after those prerequisites.
-
-   ```bash
-   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/sql/admin-verification-20261202.sql
-   ```
-
-2. Start the API in one terminal.
+1. From `server/`, install the dependencies and check the API's database. Bun loads the same environment files as `bun run dev`, including `server/.env.local`. The check reports whether the target is local or remote and identifies missing migrations.
 
    ```bash
    cd server
    bun install --frozen-lockfile
+   bun run verification:db --check
+   ```
+
+2. If setup is required, apply `verification:db --apply` from the same directory. It runs `docs/sql/admin-verification-20261202.sql` against the configured `DATABASE_URL`. Set that variable to the intended development database before applying it. The classroom pre-enrollment and global admin forms migrations must already be present.
+
+   ```bash
+   bun run verification:db --apply
    bun run dev
    ```
 
@@ -32,9 +33,11 @@ Use the regular server and client environment setup from `.env.example`. The bac
 
    Use `http://localhost:3000/signup` to submit and `http://localhost:3000/admin/dashboard` to review with a development admin account.
 
+If the dashboard shows **Verification setup required**, existing requests can still be processed. Run the database check above and apply any missing migration. Use **Refresh** on the dashboard or **Try again** in Email settings after the check reports the schema is ready.
+
 ## Try the flow with synthetic accounts and a captured inbox
 
-From the repository root, run `cd server && bun install --frozen-lockfile` once, then start a disposable PostgreSQL cluster with the commands below. Run the `bun` command with `--serve` for manual or browser QA. Omit the flag for API assertions. Start each mode with a fresh `verification_test` database.
+From the repository root, run `(cd server && bun install --frozen-lockfile)` once, then start a disposable PostgreSQL cluster with the commands below. Run the `bun` command with `--serve` for manual or browser QA. Omit the flag to test the API before and after migration. Add `--before-migration` to `--serve` to inspect the dashboard's setup state. Start each mode with a fresh `verification_test` database.
 
 ```bash
 qa_dir=$(mktemp -d)

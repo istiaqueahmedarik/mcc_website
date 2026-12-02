@@ -4,6 +4,7 @@ import sql from "../db";
 import { sendEmail } from "../sendEmail";
 import { isVerifiedHandleTaken, judgeHandleError, lockJudgeHandle, normalizeJudgeHandle } from "../services/judgeHandleReview";
 import { enqueueVerificationEmail } from "../services/verificationEmail";
+import { readVerificationSchema, verificationSetupRequired } from "../services/verificationSchema";
 import { markPreEnrollmentClaimsForUser } from "../utils/classroomPreEnrollment";
 import { normalizeMistIdUpdate } from "../utils/basicProfile";
 import { isAdminUser } from "../utils/isAdminUser";
@@ -60,6 +61,11 @@ export const signup = async (c: any) => {
     if (cfError) return c.json({ error: cfError, field: "cf_id" }, 400);
     if (vjudgeError) return c.json({ error: vjudgeError, field: "vjudge_id" }, 400);
 
+    const schema = await readVerificationSchema(sql);
+    if (!schema.signup_ready) {
+      return c.json({ error: "Signup is temporarily unavailable while account verification is being set up. Please try again later." }, 503);
+    }
+
     const exists = await sql`select 1 from users where email = ${email}`;
     if (exists.length > 0) {
       return c.json({ error: "This email already exists" }, 400);
@@ -77,11 +83,11 @@ export const signup = async (c: any) => {
         RETURNING id`;
       const userId = inserted[0].id;
       await tx`
-        insert into signup_handle_reviews (user_id, cf_id, vjudge_id)
+        insert into public.signup_handle_reviews (user_id, cf_id, vjudge_id)
         values (${userId}, ${cfHandle}, ${vjudgeHandle})
       `;
       await markPreEnrollmentClaimsForUser(userId, tx);
-      await enqueueVerificationEmail(tx, ["signup"]);
+      await enqueueVerificationEmail(tx, ["signup"], schema.email_ready);
       return inserted;
     });
     return c.json({ result });
@@ -298,13 +304,20 @@ export const pendingUser = async (c: any) => {
     }
     c.header("Cache-Control", "no-store");
 
+    const schema = await readVerificationSchema(sql);
+    const signupHandles = schema.signup_ready
+      ? sql`signup.cf_id as signup_cf_id, signup.vjudge_id as signup_vjudge_id`
+      : sql`null::text as signup_cf_id, null::text as signup_vjudge_id`;
+    const signupJoin = schema.signup_ready
+      ? sql`left join public.signup_handle_reviews signup on signup.user_id = u.id`
+      : sql``;
     const result = await sql`
       select u.id, u.full_name, u.email, u.mist_id::text, u.batch_name, u.mist_id_card,
-        signup.cf_id as signup_cf_id, signup.vjudge_id as signup_vjudge_id,
+        ${signupHandles},
         case when u.account_review_origin = 'profile_change' then 'profile_change' else 'signup' end as review_type,
         review.prior_values ->> 'full_name' as prior_full_name
       from users u
-      left join signup_handle_reviews signup on signup.user_id = u.id
+      ${signupJoin}
       left join lateral (
         select prior_values from global_form_profile_reviews
         where user_id = u.id and status = 'pending' order by created_at desc limit 1
@@ -312,10 +325,10 @@ export const pendingUser = async (c: any) => {
       where u.granted = false and u.is_pre_enrolled is not true
       order by u.created_at desc, u.id
     `;
-    return c.json({ result });
+    return c.json({ result, setup_required: !schema.signup_ready || !schema.email_ready });
   } catch (error) {
-    console.log(error);
-    return c.json({ error: "error" }, 400);
+    console.error("Failed to load account reviews", (error as { code?: string })?.code || "UNKNOWN");
+    return c.json({ error: "Unable to load account reviews" }, 500);
   }
 };
 
@@ -467,7 +480,11 @@ export const acceptUser = async (c: any) => {
       if (!user || user.granted !== false || (reviewType && user.account_review_origin !== reviewType) ||
           (reviewedName !== undefined && reviewedName !== user.full_name)) return stale;
 
-      const [handles] = await tx`select cf_id, vjudge_id from signup_handle_reviews where user_id = ${userId}`;
+      const { signup_ready } = await readVerificationSchema(tx);
+      if (!signup_ready && signupReview) return verificationSetupRequired;
+      const [handles] = signup_ready
+        ? await tx`select cf_id, vjudge_id from public.signup_handle_reviews where user_id = ${userId}`
+        : [];
       if (user.account_review_origin === "profile_change") {
         if (handles) return stale;
         const reviews = await tx`
@@ -501,13 +518,13 @@ export const acceptUser = async (c: any) => {
             cf_id = ${handles.cf_id}, cf_verified = true, vjudge_id = ${handles.vjudge_id}, vjudge_verified = true
           where id = ${userId}
         `;
-        await tx`delete from signup_handle_reviews where user_id = ${userId}`;
+        await tx`delete from public.signup_handle_reviews where user_id = ${userId}`;
       } else {
         await tx`update users set granted = true, account_review_origin = 'signup' where id = ${userId}`;
       }
       return { id: user.id, email: user.email, full_name: user.full_name, review_type: user.account_review_origin };
     });
-    if ("error" in result) return c.json(result, 409);
+    if ("error" in result) return c.json(result, result.code === verificationSetupRequired.code ? 503 : 409);
     const response = { result: [{ id: result.id, review_type: result.review_type }] };
     if (result.review_type === "profile_change") return c.json(response);
     void sendEmail(

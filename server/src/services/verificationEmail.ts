@@ -1,6 +1,7 @@
 import type { TransactionSql } from "postgres";
 import sql from "../db";
 import { isEmailConfigured, sendEmail } from "../sendEmail";
+import { readVerificationSchema } from "./verificationSchema";
 
 const notificationTypes = {
   signup: { label: "Account registration", tab: "users" },
@@ -11,11 +12,11 @@ const notificationTypes = {
 
 export type VerificationEmailKind = keyof typeof notificationTypes;
 
-export async function enqueueVerificationEmail(tx: TransactionSql, kinds: VerificationEmailKind[]) {
-  if (!kinds.length) return;
+export async function enqueueVerificationEmail(tx: TransactionSql, kinds: VerificationEmailKind[], emailReady?: boolean) {
+  if (!kinds.length || !(emailReady ?? (await readVerificationSchema(tx)).email_ready)) return;
   await tx`
-    insert into verification_email_outbox (kinds)
-    select ${kinds}::text[] from verification_email_settings
+    insert into public.verification_email_outbox (kinds)
+    select ${kinds}::text[] from public.verification_email_settings
     where singleton and notification_email is not null
     for share
   `;
@@ -29,18 +30,21 @@ export async function sendQueuedVerificationEmails(deliver: typeof sendEmail = s
     notification_email: string;
   }[]>`
     with due as (
-      select id from verification_email_outbox
+      select id from public.verification_email_outbox
       where next_attempt_at <= now()
       order by next_attempt_at, id
       limit 5 for update skip locked
     )
-    update verification_email_outbox outbox
+    update public.verification_email_outbox outbox
     set attempts = outbox.attempts + 1,
         next_attempt_at = now() + interval '2 minutes' * least(outbox.attempts + 1, 5)
-    from due, verification_email_settings settings
+    from due, public.verification_email_settings settings
     where outbox.id = due.id and settings.singleton and settings.notification_email is not null
     returning outbox.id, outbox.kinds, outbox.attempts, settings.notification_email
-  `;
+  `.catch((error) => {
+    if (error?.code === "42P01") return [];
+    throw error;
+  });
 
   const site = process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_WEBSITE_URL || process.env.CLIENT_URL || "https://computerclub.mist.ac.bd";
   await Promise.all(messages.map(async (message) => {
@@ -54,7 +58,7 @@ export async function sendQueuedVerificationEmails(deliver: typeof sendEmail = s
       `New requests awaiting review\n${types.map((type) => `• ${type.label}`).join("\n")}\n\nReview the queue at ${dashboard.href}`,
     ).catch(() => false);
     if (sent || message.attempts >= 5) {
-      await sql`delete from verification_email_outbox where id = ${message.id} and attempts = ${message.attempts}`;
+      await sql`delete from public.verification_email_outbox where id = ${message.id} and attempts = ${message.attempts}`;
       if (!sent) console.error("Verification notification exhausted its delivery attempts");
     }
   }));

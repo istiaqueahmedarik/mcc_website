@@ -1,4 +1,10 @@
 
+## 2026-12-02 - Verification migration gap blocked existing queues
+
+The first verification fixture applied the new tables before every run. An older database then returned errors for every queue because even legacy reviews referenced the new signup table. The setup command also assumed the API's `DATABASE_URL` was exported to the shell, while local Bun launches read it from `server/.env.local`.
+
+The fallback keeps legacy requests reviewable and reports setup for combined signup and email. The manual migration command uses the server's Bun environment. The integration fixture exercises both schema states and checks recovery after migration.
+
 ## 2026-11-19 - Signup verification stopped at Next.js
 
 The first signup fix removed the browser crash and verified the Next.js body limit locally. The production request still failed because nginx rejected larger submissions before they reached Next.js. A deliberately invalid signup reached live validation with 984,000 image bytes and got HTTP 413 with 1,060,000. Include a real proxy boundary in signup verification and record which parts of the account lifecycle were exercised against production and disposable services.

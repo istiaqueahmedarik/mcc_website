@@ -36,7 +36,6 @@ async function prepareDatabase() {
     for (const path of [
       "../tests/fixtures/global-forms-baseline.sql",
       "../../docs/sql/global-admin-forms-20261115.sql",
-      "../../docs/sql/admin-verification-20261202.sql",
     ]) {
       const data = await Bun.file(new URL(path, import.meta.url)).text();
       await connection.unsafe(data).simple();
@@ -44,6 +43,17 @@ async function prepareDatabase() {
   } finally {
     connection.release();
   }
+}
+
+function schemaCommand(mode: "--check" | "--apply") {
+  const script = new URL("./admin-verification-db.ts", import.meta.url).pathname;
+  return Bun.spawnSync([process.execPath, "run", script, mode]);
+}
+
+function applyVerificationMigration() {
+  const result = schemaCommand("--apply");
+  assert.equal(result.exitCode, 0, result.stderr.toString());
+  assert.match(result.stdout.toString(), /schema is ready/);
 }
 
 async function account(name: string, email: string, flags = {}) {
@@ -83,6 +93,61 @@ function approveBody(row: any) {
   };
 }
 
+async function runBeforeMigrationChecks() {
+  const check = schemaCommand("--check");
+  assert.equal(check.exitCode, 1);
+  assert.match(check.stderr.toString(), /admin verification migration is required/);
+
+  const admin = await account("Setup Admin", "setup-admin@verification.invalid", { admin: true });
+  const member = await account("Existing Member", "setup-member@verification.invalid");
+  const earlier = await account("Earlier Signup", "before-migration@verification.invalid", { granted: false });
+  const pending = await request(pendingPath, admin.token);
+  assert.equal(pending.status, 200);
+  assert.equal(pending.data.setup_required, true);
+  assert.equal(pending.data.result[0].id, earlier.id);
+  assert.equal(pending.data.result[0].signup_cf_id, null);
+  assert.equal((await request("/auth/user/accept", admin.token, { userId: earlier.id })).status, 200);
+
+  for (const [provider, field, handle] of [["cf", "cf_id", "Before_CF"], ["vjudge", "vjudge_id", "Before_VJ"]]) {
+    assert.equal((await request(`/user/${provider}/set`, member.token, { [field]: handle })).status, 200);
+    const queue = await request(`/user/${provider}/pending`, admin.token);
+    assert.equal(queue.status, 200);
+    assert.equal(queue.data.result[0][field], handle);
+    const accepted = await request(`/user/${provider}/verify`, admin.token, { user_id: member.id, handle, verified: true });
+    assert.equal(accepted.status, 200);
+  }
+
+  assert.equal((await request(settingsPath, member.token)).status, 403);
+  for (const body of [undefined, { notification_email: "before@verification.invalid" }]) {
+    const settings = await request(settingsPath, admin.token, body);
+    assert.equal(settings.status, 503);
+    assert.equal(settings.data.code, "VERIFICATION_SETUP_REQUIRED");
+  }
+  const applicant = application("blocked@verification.invalid");
+  const blocked = await request("/auth/signup", undefined, applicant);
+  assert.equal(blocked.status, 503);
+  assert.match(blocked.data.error, /temporarily unavailable/);
+  assert.equal((await sql`select id from users where email = ${applicant.email}`).length, 0);
+  await sendQueuedVerificationEmails(async () => assert.fail("An unconfigured worker must have no mail to send"));
+
+  const formStudent = await account("", "setup-form@verification.invalid", {
+    mist_id: 202614004, cf_id: "SetupForm_CF", vjudge_id: "SetupForm_VJ", cf_verified: true, vjudge_verified: true,
+  });
+  await sql`
+    insert into global_form_campaigns (title, slug, kind, fields, agreement_text, status, started_at)
+    select 'Pre-migration form', 'pre-migration-form', kind, fields, agreement_text, 'open', now()
+    from global_form_templates where kind = 'tfc' and built_in
+  `;
+  const formPath = "/global-forms/public/pre-migration-form";
+  const preview = await request(`${formPath}/preview`, formStudent.token);
+  const submission = await request(`${formPath}/submit`, formStudent.token, {
+    agreement: true, profile_version: preview.data.profile_version, answers: {}, profile_values: { full_name: "Setup Form Student" },
+  });
+  assert.equal(submission.status, 201);
+  assert.equal((await request("/auth/user/accept", admin.token, { userId: formStudent.id, reviewType: "profile_change" })).status, 200);
+  console.log("Legacy account, provider, and global form checks passed before the verification migration.");
+}
+
 async function runChecks() {
   const admin = await account("Synthetic Admin", "admin@verification.invalid", { admin: true });
   const member = await account("Synthetic Member", "member@verification.invalid", {
@@ -90,6 +155,8 @@ async function runChecks() {
   });
   const earlier = await account("Earlier Signup", "earlier@verification.invalid", { granted: false });
   const placeholder = await account("Roster Placeholder", "placeholder@verification.invalid", { granted: false, is_pre_enrolled: true });
+  assert.equal(schemaCommand("--check").exitCode, 0);
+  assert.equal((await request(pendingPath, admin.token)).data.setup_required, false);
 
   const acl = await sql`
     select relrowsecurity, has_table_privilege('anon', oid, 'SELECT') as anon_read,
@@ -236,7 +303,7 @@ async function runChecks() {
   console.log("Verification API checks passed: private signup, classroom claims, stale and concurrent reviews, legacy queues, profile reviews, and notification delivery and retries.");
 }
 
-async function serveFixtures() {
+async function serveFixtures(beforeMigration: boolean) {
   await account("Synthetic Admin", "admin@verification.invalid", { admin: true });
   await account("Synthetic CF Member", "cf@verification.invalid", { cf_id: "Legacy_CF", cf_verified: false });
   await account("Synthetic CF Sibling", "second-cf@verification.invalid", { cf_id: "Sibling_CF", cf_verified: false });
@@ -274,8 +341,12 @@ async function serveFixtures() {
     return c.json(inbox);
   });
 
-  const registration = await request("/auth/signup", undefined, application("applicant@verification.invalid"));
-  assert.equal(registration.status, 200);
+  if (beforeMigration) {
+    await account("Earlier Synthetic Applicant", "earlier@verification.invalid", { granted: false });
+  } else {
+    const registration = await request("/auth/signup", undefined, application("applicant@verification.invalid"));
+    assert.equal(registration.status, 200);
+  }
 
   const server = Bun.serve({ hostname: "127.0.0.1", port: 55450, fetch: app.fetch });
   console.log(`Synthetic verification API and storage listening at ${server.url}`);
@@ -290,8 +361,13 @@ async function serveFixtures() {
 
 try {
   await prepareDatabase();
-  if (process.argv.includes("--serve")) await serveFixtures();
-  else {
+  if (process.argv.includes("--serve")) {
+    const beforeMigration = process.argv.includes("--before-migration");
+    if (!beforeMigration) applyVerificationMigration();
+    await serveFixtures(beforeMigration);
+  } else {
+    await runBeforeMigrationChecks();
+    applyVerificationMigration();
     await runChecks();
     await sql.end();
   }

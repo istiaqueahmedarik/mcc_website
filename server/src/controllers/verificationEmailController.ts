@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import sql from "../db";
 import { isEmailConfigured } from "../sendEmail";
+import { readVerificationSchema, verificationSetupRequired } from "../services/verificationSchema";
 import { isAdminUser } from "../utils/isAdminUser";
 
 const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_{}|~-]+@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
@@ -13,7 +14,8 @@ export async function getVerificationEmailSettings(c: Context) {
   try {
     if (!(await isAdminUser(c))) return c.json({ error: "Admin access required" }, 403);
     c.header("Cache-Control", "no-store");
-    const [settings] = await sql`select notification_email from verification_email_settings where singleton`;
+    if (!(await readVerificationSchema(sql)).email_ready) return c.json(verificationSetupRequired, 503);
+    const [settings] = await sql`select notification_email from public.verification_email_settings where singleton`;
     return c.json(emailSettings(settings?.notification_email ?? null));
   } catch {
     return c.json({ error: "Unable to load email settings" }, 500);
@@ -24,6 +26,7 @@ export async function updateVerificationEmailSettings(c: Context) {
   try {
     if (!(await isAdminUser(c))) return c.json({ error: "Admin access required" }, 403);
     c.header("Cache-Control", "no-store");
+    if (!(await readVerificationSchema(sql)).email_ready) return c.json(verificationSetupRequired, 503);
     const body = await c.req.json().catch(() => null);
     const input = body?.notification_email;
     if (input !== null && typeof input !== "string") {
@@ -35,11 +38,11 @@ export async function updateVerificationEmailSettings(c: Context) {
     }
     await sql.begin(async (tx) => {
       await tx`
-        insert into verification_email_settings (notification_email) values (${email})
+        insert into public.verification_email_settings (notification_email) values (${email})
         on conflict (singleton) do update
         set notification_email = excluded.notification_email, updated_at = now()
       `;
-      if (!email) await tx`delete from verification_email_outbox`;
+      if (!email) await tx`delete from public.verification_email_outbox`;
     });
     return c.json(emailSettings(email));
   } catch {

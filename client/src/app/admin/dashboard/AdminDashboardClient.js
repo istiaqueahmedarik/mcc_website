@@ -21,7 +21,7 @@ const queues = [
   { key: "vjudge", label: "VJudge", path: "user/vjudge/pending", provider: "vjudge", field: "vjudge_id", empty: "No VJudge usernames are pending." },
 ];
 
-const queueKey = (queue) => ["admin-verification", queue.key];
+const queueKey = (queue) => ["admin-verification", "queue", queue.key];
 const focusRing = "rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const storageBase = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
 
@@ -94,7 +94,7 @@ export default function AdminDashboardClient() {
       queryFn: async ({ signal }) => {
         const data = await verificationRequest(queue.path, { signal });
         if (!Array.isArray(data.result)) throw new Error("Unable to load this queue. Try again.");
-        return data.result;
+        return data;
       },
     })),
   });
@@ -104,6 +104,8 @@ export default function AdminDashboardClient() {
   const inFlight = useRef(new Set());
   const reviewTrigger = useRef(null);
   const queueHeading = useRef(null);
+  const accountQuery = queries[0];
+  const setupRequired = accountQuery.data?.setup_required === true;
 
   function selectTab(key) {
     const url = new URL(window.location.href);
@@ -133,7 +135,10 @@ export default function AdminDashboardClient() {
       const affected = !approved && row.review_type === "signup" ? queues : [queue];
       await Promise.all(affected.map((item) => queryClient.cancelQueries({ queryKey: queueKey(item) })));
       for (const item of affected) {
-        queryClient.setQueryData(queueKey(item), (rows) => rows?.filter((entry) => entry.id !== row.id));
+        queryClient.setQueryData(queueKey(item), (data) => data && {
+          ...data,
+          result: data.result.filter((entry) => entry.id !== row.id),
+        });
       }
 
       if (trigger) {
@@ -176,6 +181,13 @@ export default function AdminDashboardClient() {
         <VerificationEmailSettings />
       </header>
 
+      {setupRequired && (
+        <div role="status" className="space-y-1 rounded-md border bg-muted/40 p-4 text-sm">
+          <p className="font-medium">Verification setup required</p>
+          <p className="text-muted-foreground">Apply the admin verification database migration to finish setting up signup and email notifications. Existing requests are available below.</p>
+        </div>
+      )}
+
       <Tabs value={selected.key} onValueChange={selectTab} activationMode="manual">
         <TabsList aria-label="Verification queues" className="grid h-auto w-full max-w-xl grid-cols-3">
           {queues.map((queue, index) => (
@@ -183,7 +195,7 @@ export default function AdminDashboardClient() {
               {queue.label}
               {queries[index].data && (
                 <span className="rounded-full bg-secondary px-1.5 text-xs tabular-nums text-secondary-foreground">
-                  {queries[index].data.length}
+                  {queries[index].data.result.length}
                 </span>
               )}
             </TabsTrigger>
@@ -191,6 +203,7 @@ export default function AdminDashboardClient() {
         </TabsList>
         {queues.map((queue, index) => {
           const query = queries[index];
+          const rows = query.data?.result;
           return (
             <TabsContent key={queue.key} value={queue.key} className="mt-4">
               <Card>
@@ -200,7 +213,10 @@ export default function AdminDashboardClient() {
                     {queue.provider ? `${queue.label} verification` : "Pending account reviews"}
                   </h2>
                   <Button type="button" variant="outline" className="min-h-11 touch-manipulation"
-                    disabled={query.isFetching} onClick={() => query.refetch()}>
+                    disabled={query.isFetching} onClick={() => {
+                      void query.refetch();
+                      if (setupRequired && queue.provider) void accountQuery.refetch();
+                    }}>
                     <RefreshCw aria-hidden="true" /> {query.isFetching && !query.isPending ? "Refreshing…" : "Refresh"}
                   </Button>
                 </CardHeader>
@@ -212,10 +228,10 @@ export default function AdminDashboardClient() {
                       <Skeleton className="h-24 motion-reduce:animate-none" />
                     </div>
                   )}
-                  {query.data?.length === 0 && <p className="rounded-md border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{queue.empty}</p>}
-                  {Boolean(query.data?.length) && (
+                  {rows?.length === 0 && <p className="rounded-md border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{queue.empty}</p>}
+                  {Boolean(rows?.length) && (
                     <ul aria-labelledby={`queue-${queue.key}`} className="divide-y rounded-md border">
-                      {query.data.map((row) => {
+                      {rows.map((row) => {
                         const name = row.full_name || row.email;
                         const action = busy[`${queue.key}:${row.id}`];
                         return (

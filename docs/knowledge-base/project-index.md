@@ -6,6 +6,8 @@
 
 Apply `docs/sql/admin-verification-20261202.sql` before deploying. See `docs/rsd/admin-verification-20261202-rsd.md` for scope, `docs/features/admin-verification.md` for local commands, and `docs/reviews/admin-verification-20261202.md` for evidence.
 
+`bun run verification:db --check` in `server/` checks the configured API database and `--apply` is the manual migration command. Existing queues and global form reviews continue operating during setup.
+
 ## 2026-11-21 - Delete an individual global form response
 
 Issue #63 lets admins delete one response from response details after confirmation.

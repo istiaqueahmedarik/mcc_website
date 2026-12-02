@@ -27,7 +27,7 @@ async function readJsonResponse(response) {
 
 export async function forwardJsonToBackend(request, path, method = request.method) {
   if (!serverBase) {
-    return NextResponse.json({ error: "Server URL is not configured" }, { status: 500 });
+    return NextResponse.json({ error: "Server URL is not configured", code: "BACKEND_URL_MISSING" }, { status: 500 });
   }
 
   const token = (await cookies()).get("token");
@@ -52,7 +52,7 @@ export async function forwardJsonToBackend(request, path, method = request.metho
     const data = await readJsonResponse(response);
     return NextResponse.json(data, { status: response.status });
   } catch {
-    return NextResponse.json({ error: "Failed to reach server" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to reach server", code: "BACKEND_UNREACHABLE" }, { status: 500 });
   }
 }
 

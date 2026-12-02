@@ -8,6 +8,7 @@ import {
   normalizeJudgeHandle,
 } from "../services/judgeHandleReview";
 import { enqueueVerificationEmail } from "../services/verificationEmail";
+import { excludeCombinedSignups, readVerificationSchema } from "../services/verificationSchema";
 import { isAdminUser } from "../utils/isAdminUser";
 
 export function judgeHandleController(provider: JudgeProvider) {
@@ -26,10 +27,11 @@ export function judgeHandleController(provider: JudgeProvider) {
 
       try {
         const result = await sql.begin(async (tx) => {
+          const schema = await readVerificationSchema(tx);
           const [current] = await tx`
             select id, ${handleColumn}, ${verifiedColumn} from users u
             where u.id = ${id} and u.email = ${email} and u.is_pre_enrolled is not true
-              and not exists (select 1 from signup_handle_reviews r where r.user_id = u.id)
+              ${excludeCombinedSignups(tx, schema.signup_ready)}
             for update of u
           `;
           if (!current) return null;
@@ -39,7 +41,7 @@ export function judgeHandleController(provider: JudgeProvider) {
             update users set ${handleColumn} = ${pendingHandle}, ${verifiedColumn} = false
             where id = ${id} returning id, ${handleColumn}, ${verifiedColumn}
           `;
-          await enqueueVerificationEmail(tx, [provider]);
+          await enqueueVerificationEmail(tx, [provider], schema.email_ready);
           return updated;
         });
         if (!result) return c.json({ error: "Handle changes are available after your signup is reviewed" }, 403);
@@ -53,12 +55,13 @@ export function judgeHandleController(provider: JudgeProvider) {
       try {
         if (!(await isAdminUser(c))) return c.json({ error: "Admin access required" }, 403);
         c.header("Cache-Control", "no-store");
+        const { signup_ready } = await readVerificationSchema(sql);
         const result = await sql`
           select u.id, u.full_name, u.email, u.cf_id, u.cf_verified, u.vjudge_id, u.vjudge_verified
           from users u
           where nullif(btrim(${handleColumn}), '') is not null and ${verifiedColumn} is not true
             and u.is_pre_enrolled is not true
-            and not exists (select 1 from signup_handle_reviews r where r.user_id = u.id)
+            ${excludeCombinedSignups(sql, signup_ready)}
           order by u.created_at desc, u.id
         `;
         return c.json({ result });
@@ -77,10 +80,11 @@ export function judgeHandleController(provider: JudgeProvider) {
         }
 
         const outcome = await sql.begin(async (tx) => {
+          const { signup_ready } = await readVerificationSchema(tx);
           const [current] = await tx`
             select id, ${handleColumn}, ${verifiedColumn} from users u
             where u.id = ${userId} and u.is_pre_enrolled is not true
-              and not exists (select 1 from signup_handle_reviews r where r.user_id = u.id)
+              ${excludeCombinedSignups(tx, signup_ready)}
             for update of u
           `;
           if (!current || current[handle] !== expected || current[verified] === true) {

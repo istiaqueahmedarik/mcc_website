@@ -2,6 +2,7 @@
   "name": "server",
   "scripts": {
     "dev": "bun run --hot src/index.ts",
+    "verification:db": "bun run scripts/admin-verification-db.ts",
     "discord:worker": "bun run src/workers/discordWorker.ts"
   },
   "dependencies": {
