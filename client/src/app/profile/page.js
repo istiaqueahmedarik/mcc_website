@@ -5,7 +5,7 @@ import ProfileSidebarEditor from "@/components/ProfileSidebarEditor";
 import ProgressLink from "@/components/ProgressLink";
 import CoachedTeamsSection from "@/components/profile/CoachedTeamsSection";
 import AnimatedTooltip from "@/components/ui/AnimatedTooltip";
-import { get_with_token, logout, post_with_token } from "@/lib/action";
+import { get_uncached_with_token, get_with_token, logout, post_with_token } from "@/lib/action";
 import { createClient } from "@/utils/supabase/server";
 import { getSafeReturnPath } from "@/lib/safe-return-path.mjs";
 
@@ -19,6 +19,7 @@ import {
 import { unstable_noStore as noStore } from "next/cache";
 import Image from "next/image";
 import { redirect } from "next/navigation";
+import VerificationEmailSettings from "./VerificationEmailSettings";
 
 async function getPublicProfileByVjudge(vjudgeId) {
   if (!vjudgeId) return null;
@@ -42,11 +43,15 @@ export default async function page({ searchParams }) {
   // Removed Codeforces OAuth code parameter handling
   noStore();
 
-  const res = await get_with_token(`auth/user/profile?t=${Date.now()}`);
+  const [res, handleChanges] = await Promise.all([
+    get_uncached_with_token("auth/user/profile"),
+    get_uncached_with_token("user/judge-handle-changes"),
+  ]);
   if (!res || res.error || !Array.isArray(res.result) || res.result.length === 0) {
     redirect("/login");
   }
   const user = res.result[0];
+  const pendingHandles = handleChanges?.result || {};
   const returnTo = getSafeReturnPath((await searchParams)?.returnTo, null);
 
   // Only pure trainers (non-admins) have the dedicated trainer profile page redirect
@@ -101,6 +106,8 @@ export default async function page({ searchParams }) {
 
           {/* Right Column - Main Content */}
           <main className="space-y-6">
+            {user.admin === true && <VerificationEmailSettings />}
+
             {/* Contest Participation */}
             {participationCollections.length > 0 && (
               <section
@@ -183,17 +190,17 @@ export default async function page({ searchParams }) {
                       </div>
                       <div className="mt-3">
                         <EditableIdForm
+                          key={pendingHandles.cf || user.cf_id}
                           action={saveCodeforces}
                           fieldName="cf_id"
                           inputId="cf_id"
-                          current={user.cf_id}
+                          current={pendingHandles.cf || user.cf_id}
                           placeholder={user.cf_id ? "CF Handle" : "Enter CF handle"}
                           saveVariant={user.cf_id ? "outline" : "default"}
                           saveLabel={user.cf_id ? "Save" : "Add"}
                         />
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Changing your handle will reset verification.
-                        </p>
+                        {pendingHandles.cf && <p className="mt-1 break-all text-xs text-muted-foreground">Pending replacement {pendingHandles.cf}</p>}
+                        {user.cf_verified && <p className="mt-1 text-xs text-muted-foreground">Your verified handle stays active until a replacement is approved.</p>}
                       </div>
                     </div>
                   </div>
@@ -316,19 +323,19 @@ export default async function page({ searchParams }) {
                       </div>
                       <div className="mt-3">
                         <EditableIdForm
+                          key={pendingHandles.vjudge || user.vjudge_id}
                           action={saveVjudge}
                           fieldName="vjudge_id"
                           inputId="vjudge_id"
-                          current={user.vjudge_id}
+                          current={pendingHandles.vjudge || user.vjudge_id}
                           placeholder="Enter VJudge ID"
                           saveVariant="outline"
                           saveLabel="Save"
                           inputClassName="max-w-xs rounded-xl"
                           saveClassName="rounded-full px-5"
                         />
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Changing your handle will reset verification.
-                        </p>
+                        {pendingHandles.vjudge && <p className="mt-1 break-all text-xs text-muted-foreground">Pending replacement {pendingHandles.vjudge}</p>}
+                        {user.vjudge_verified && <p className="mt-1 text-xs text-muted-foreground">Your verified handle stays active until a replacement is approved.</p>}
                       </div>
                     </div>
                   </div>
@@ -490,19 +497,21 @@ function TeamMemberList({ team, coachProfile }) {
   );
 }
 
-async function saveCodeforces(formData) {
+async function saveCodeforces(_previous, formData) {
   "use server";
   const cf_id = formData.get("cf_id")?.toString().trim();
-  if (!cf_id) return;
-  await post_with_token("user/cf/set", { cf_id });
+  if (!cf_id) return "Enter your Codeforces handle.";
+  const result = await post_with_token("user/cf/set", { cf_id });
+  if (!result?.result) return result?.error || "Unable to save your Codeforces handle.";
   redirect("/profile");
 }
 
-async function saveVjudge(formData) {
+async function saveVjudge(_previous, formData) {
   "use server";
   const vjudge_id = formData.get("vjudge_id")?.toString().trim();
-  if (!vjudge_id) return;
-  await post_with_token("user/vjudge/set", { vjudge_id });
+  if (!vjudge_id) return "Enter your VJudge username.";
+  const result = await post_with_token("user/vjudge/set", { vjudge_id });
+  if (!result?.result) return result?.error || "Unable to save your VJudge username.";
   redirect("/profile");
 }
 
