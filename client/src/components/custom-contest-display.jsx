@@ -2,28 +2,43 @@
 import CountdownTimer from '@/components/countdown-timer'
 import { PaginationControls } from '@/components/pagination-controls'
 import { SearchInput } from '@/components/search-input'
+import SeatPlanViewer from '@/components/seat-plan/SeatPlanViewer'
+import { formatInlineSeatSummary } from '@/components/seat-plan/seatPlanViewerUtils.mjs'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { getActiveCustomContests } from '@/lib/action'
-import { ExternalLink } from 'lucide-react'
+import { getActiveSeatPlanSummaries } from '@/lib/seatPlanApi'
+import { ExternalLink, Eye, LayoutGrid, MapPin, Pencil, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 export default function CustomContestDisplay(){
   const [contests, setContests] = useState([])
   const [filteredContests, setFilteredContests] = useState([])
+  const [seatSummaries, setSeatSummaries] = useState({})
+  const [selectedSeatPlanContest, setSelectedSeatPlanContest] = useState(null)
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(6)
 
   useEffect(()=>{
-    (async ()=>{
-      const data = await getActiveCustomContests()
-      // console.log('Fetched contests:', data)
+    let cancelled = false
+    ;(async ()=>{
+      const [data, summaryRes] = await Promise.all([
+        getActiveCustomContests(),
+        getActiveSeatPlanSummaries(),
+      ])
+      if (cancelled) return
       setContests(data)
       setFilteredContests(data)
+      if (summaryRes?.summaries) {
+        setSeatSummaries(summaryRes.summaries)
+      }
       setLoading(false)
     })()
+    return () => {
+      cancelled = true
+    }
   },[])
 
   useEffect(() => {
@@ -105,7 +120,14 @@ export default function CustomContestDisplay(){
             Upcoming MCC Contests
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {upcomingContests.map(contest => <MCCContestCard key={contest.id} contest={contest} />)}
+            {upcomingContests.map(contest => (
+              <MCCContestCard
+                key={contest.id}
+                contest={contest}
+                seatSummary={seatSummaries[String(contest.id)] || null}
+                onViewSeatPlan={setSelectedSeatPlanContest}
+              />
+            ))}
           </div>
         </div>
       )}
@@ -116,7 +138,14 @@ export default function CustomContestDisplay(){
             Ongoing MCC Contests
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {ongoingContests.map(contest => <MCCContestCard key={contest.id} contest={contest} />)}
+            {ongoingContests.map(contest => (
+              <MCCContestCard
+                key={contest.id}
+                contest={contest}
+                seatSummary={seatSummaries[String(contest.id)] || null}
+                onViewSeatPlan={setSelectedSeatPlanContest}
+              />
+            ))}
           </div>
         </div>
       )}
@@ -127,7 +156,14 @@ export default function CustomContestDisplay(){
             Past MCC Contests
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {paginatedEndedContests.map(contest => <MCCContestCard key={contest.id} contest={contest} />)}
+            {paginatedEndedContests.map(contest => (
+              <MCCContestCard
+                key={contest.id}
+                contest={contest}
+                seatSummary={seatSummaries[String(contest.id)] || null}
+                onViewSeatPlan={setSelectedSeatPlanContest}
+              />
+            ))}
           </div>
         </div>
       )}
@@ -154,15 +190,87 @@ export default function CustomContestDisplay(){
           <p className="text-zinc-500 dark:text-zinc-400">No MCC contests available at the moment</p>
         </div>
       )}
+
+      <SeatPlanViewer
+        open={Boolean(selectedSeatPlanContest)}
+        contestId={selectedSeatPlanContest?.id}
+        contestName={selectedSeatPlanContest?.name || ""}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setSelectedSeatPlanContest(null)
+        }}
+      />
     </div>
   )
 }
 
-function MCCContestCard({ contest }) {
+function InlineSeatSummary({ inlineSummary }) {
+  if (!inlineSummary) return null
+
+  if (inlineSummary.mode === "individual") {
+    return (
+      <div
+        aria-label="Your assigned seat"
+        className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground"
+      >
+        <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <div className="min-w-0">
+          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            Your Seat
+          </span>
+          <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+            {inlineSummary.primaryText}
+          </span>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      aria-label="Your team assigned seats"
+      className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs space-y-1.5"
+    >
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+        <Users className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <span className="truncate">{inlineSummary.teamTitle}</span>
+      </div>
+      <div className="space-y-1">
+        {inlineSummary.labGroups.map((group) => (
+          <div key={group.lab_code} className="flex flex-wrap items-center gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground mr-0.5">
+              {group.lab_name}:
+            </span>
+            {group.seats.map((seat) => (
+              <span
+                key={`${group.lab_code}-${seat.pc_number}`}
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
+                  seat.access_role === "write"
+                    ? "bg-primary text-primary-foreground"
+                    : "border border-teal-600/35 bg-teal-50 text-teal-900 dark:border-teal-400/40 dark:bg-teal-950/60 dark:text-teal-200"
+                }`}
+              >
+                {seat.access_role === "write" ? (
+                  <Pencil className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                )}
+                PC {seat.pc_number} · {seat.roleLabel}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function MCCContestCard({ contest, seatSummary = null, onViewSeatPlan }) {
   const start = new Date(contest.start_time).getTime()
   const end = new Date(contest.end_time).getTime()
   const now = Date.now()
   const status = now < start ? 'UPCOMING' : (now <= end ? 'ONGOING' : 'ENDED')
+  const hasSeatPlan = Boolean(seatSummary?.has_seat_plan)
+  const inlineSeatSummary = formatInlineSeatSummary(seatSummary)
   
   const normalizeUrl = (url) => {
     if(!url) return '#'
@@ -258,26 +366,40 @@ function MCCContestCard({ contest }) {
             </div>
           </div>
 
-          {/* Countdown Timer for upcoming contests */}
-          {status === 'UPCOMING' && (
-            <div className="pt-2 border-t border-zinc-200 dark:border-zinc-700">
-              <CountdownTimer targetTime={start} />
+          {/* Countdown Timer & Logged-in Inline Seat Summary */}
+          {(status === 'UPCOMING' || inlineSeatSummary) && (
+            <div className="pt-2 border-t border-zinc-200 dark:border-zinc-700 space-y-2.5">
+              {status === 'UPCOMING' && <CountdownTimer targetTime={start} />}
+              {inlineSeatSummary && <InlineSeatSummary inlineSummary={inlineSeatSummary} />}
             </div>
           )}
 
-          {/* Contest Link */}
-          {contest.link && (
-            <div className="pt-2">
-              <a href={normalizeUrl(contest.link)} target="_blank" rel="noopener noreferrer">
+          {/* Actions: View Seat Plan (when published) + External Contest Link */}
+          {(hasSeatPlan || contest.link) && (
+            <div className="pt-2 flex flex-col gap-2">
+              {hasSeatPlan && (
                 <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/20 flex items-center justify-center gap-2"
+                  type="button"
+                  variant="secondary"
+                  onClick={() => onViewSeatPlan?.(contest)}
+                  className="min-h-[44px] w-full flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {status === 'UPCOMING' ? 'Register' : status === 'ONGOING' ? 'Join Now' : 'View Results'}
-                  <ExternalLink className="h-3 w-3" />
+                  <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  View Seat Plan
                 </Button>
-              </a>
+              )}
+              {contest.link && (
+                <a href={normalizeUrl(contest.link)} target="_blank" rel="noopener noreferrer">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-h-[44px] w-full border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/20 flex items-center justify-center gap-2"
+                  >
+                    {status === 'UPCOMING' ? 'Register' : status === 'ONGOING' ? 'Join Now' : 'View Results'}
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </a>
+              )}
             </div>
           )}
         </div>
