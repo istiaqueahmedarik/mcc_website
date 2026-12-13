@@ -5,7 +5,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { createCustomContestAction, deleteCustomContestAction, updateCustomContestAction } from '@/lib/action'
-import { AlertTriangle, CheckCircle, Edit3, Loader2, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react'
+import { getAdminContestSeatPlanSummariesAction } from '@/lib/seatPlanAdminActions'
+import SeatPlanAdminDialog from '@/components/seat-plan/SeatPlanAdminDialog'
+import { formatSeatPlanBadge } from '@/components/seat-plan/seatPlanTemplateExport.mjs'
+import { AlertTriangle, CheckCircle, Edit3, LayoutGrid, Loader2, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useState, useTransition } from 'react'
 
@@ -23,6 +26,21 @@ export default function CustomContestManager({ initialContests }){
   const [createFormRef, setCreateFormRef] = useState(null)
   const [previewEndTime, setPreviewEndTime] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(null) // { contestId, contestName }
+  const [seatPlanSummaries, setSeatPlanSummaries] = useState({})
+  const [seatPlanContest, setSeatPlanContest] = useState(null)
+
+  useEffect(() => {
+    if (!contests.length) return
+    let cancelled = false
+    getAdminContestSeatPlanSummariesAction(contests.map((c) => c.id)).then((res) => {
+      if (!cancelled && res?.summaries) {
+        setSeatPlanSummaries((prev) => ({ ...prev, ...res.summaries }))
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [contests])
 
   const [createState, createAction] = useActionState(createCustomContestAction, { })
   const [updateState, updateAction] = useActionState(updateCustomContestAction, { })
@@ -631,11 +649,16 @@ export default function CustomContestManager({ initialContests }){
               <CardContent className="p-6">
                 <div className='flex flex-col md:flex-row md:items-center md:justify-between gap-4'>
                   <div className="space-y-2 flex-1">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                       <h3 className='font-bold text-lg text-zinc-900 dark:text-zinc-100'>{c.name}</h3>
                       {c.platform && (
                         <Badge variant="outline" className="text-xs">
                           {c.platform}
+                        </Badge>
+                      )}
+                      {formatSeatPlanBadge(seatPlanSummaries[String(c.id)]) && (
+                        <Badge variant="secondary" className="font-mono text-xs">
+                          {formatSeatPlanBadge(seatPlanSummaries[String(c.id)])}
                         </Badge>
                       )}
                       <span className={`w-2 h-2 rounded-full ${
@@ -650,12 +673,22 @@ export default function CustomContestManager({ initialContests }){
                       <p className='text-sm text-zinc-600 dark:text-zinc-400 line-clamp-2'>{c.description}</p>
                     )}
                   </div>
-                  <div className='flex gap-2'>
+                  <div className='flex flex-wrap gap-2'>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      onClick={() => setSeatPlanContest(c)}
+                      disabled={editing !== null || deleteLoading === c.id}
+                      className="min-h-[44px] transition-colors duration-150"
+                    >
+                      <LayoutGrid className="mr-2 h-4 w-4" aria-hidden="true" />
+                      Manage Seat Plan
+                    </Button>
                     <Button 
                       variant='outline' 
                       onClick={()=>setEditing(c.id)}
                       disabled={editing !== null || deleteLoading === c.id}
-                      className="transition-all duration-200 hover:bg-blue-50 hover:border-blue-300"
+                      className="min-h-[44px] transition-all duration-200 hover:bg-blue-50 hover:border-blue-300"
                     >
                       <Edit3 className="mr-2 h-4 w-4" />
                       Edit
@@ -664,7 +697,7 @@ export default function CustomContestManager({ initialContests }){
                       variant='destructive' 
                       onClick={() => setConfirmDelete({ contestId: c.id, contestName: c.name })}
                       disabled={editing !== null || deleteLoading === c.id}
-                      className="min-w-[110px] transition-all duration-200"
+                      className="min-h-[44px] min-w-[110px] transition-all duration-200"
                     >
                       {deleteLoading === c.id ? (
                         <>
@@ -709,5 +742,23 @@ export default function CustomContestManager({ initialContests }){
         )}
       </div>
     </div>
+
+    <SeatPlanAdminDialog
+      open={Boolean(seatPlanContest)}
+      contest={seatPlanContest}
+      existingSummary={seatPlanContest ? seatPlanSummaries[String(seatPlanContest.id)] || null : null}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) setSeatPlanContest(null)
+      }}
+      onPublished={(contestId, summary) => {
+        setSeatPlanSummaries((prev) => ({ ...prev, [String(contestId)]: summary }))
+      }}
+      onDeleted={(contestId) => {
+        setSeatPlanSummaries((prev) => ({
+          ...prev,
+          [String(contestId)]: { contest_id: contestId, has_seat_plan: false, mode: null, labs: [] },
+        }))
+      }}
+    />
   </div>
 }

@@ -72,6 +72,7 @@ app.route("/typing/participants", typingParticipantRoute);
 app.route("/classroom", classroomRoute);
 app.route("/trainer-forms", trainerFormRoute);
 app.route("/global-forms", globalFormRoute);
+app.route("/seat-plans/admin", seatPlanAdminRoute);
 app.route("/seat-plans", seatPlanRoute);
 
 startVerificationEmailWorker();

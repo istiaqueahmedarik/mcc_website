@@ -1,0 +1,93 @@
+.viewerRoot {
+  --viewer-error-text: 0 72% 38%;
+  --viewer-error-bg: 0 86% 97%;
+  --viewer-error-border: 0 74% 82%;
+}
+
+:global(.dark) .viewerRoot {
+  --viewer-error-text: 0 90% 78%;
+  --viewer-error-bg: 0 46% 15%;
+  --viewer-error-border: 0 58% 36%;
+}
+
+.viewerRoot button:not([role='checkbox']),
+.viewerRoot a[data-hit-target='true'] {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.viewerDialog > button {
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.surface {
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.04);
+}
+
+.pressable {
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 160ms ease-out,
+    background-color 160ms ease-out;
+}
+
+.pressable:active:not(:disabled):not(:focus-visible) {
+  transform: scale(0.98);
+}
+
+.gridScroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.seatTile {
+  transition: border-color 160ms ease-out, opacity 160ms ease-out;
+}
+
+.seatDimmed {
+  opacity: 0.42;
+}
+
+.errorBox {
+  color: hsl(var(--viewer-error-text));
+  background: hsl(var(--viewer-error-bg));
+  border: 1px solid hsl(var(--viewer-error-border));
+}
+
+@media (max-width: 640px) {
+  .viewerRoot input {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pressable,
+  .seatTile {
+    transition: none;
+  }
+  .pressable:active:not(:disabled):not(:focus-visible) {
+    transform: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .surface {
+    box-shadow: none;
+    border-color: hsl(var(--foreground) / 0.55);
+  }
+}
+
+@media (forced-colors: active) {
+  .surface,
+  .errorBox,
+  .seatTile {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+}

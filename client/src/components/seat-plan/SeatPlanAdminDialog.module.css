@@ -1,0 +1,87 @@
+.dialogRoot {
+  --seat-error-text: 0 72% 38%;
+  --seat-error-bg: 0 86% 97%;
+  --seat-error-border: 0 74% 82%;
+}
+
+:global(.dark) .dialogRoot {
+  --seat-error-text: 0 90% 78%;
+  --seat-error-bg: 0 46% 15%;
+  --seat-error-border: 0 58% 36%;
+}
+
+.dialogRoot button:not([role='checkbox']) {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.dialogRoot > button {
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.surface {
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.04);
+}
+
+.pressable {
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 160ms ease-out,
+    background-color 160ms ease-out;
+}
+
+.pressable:active:not(:disabled):not(:focus-visible) {
+  transform: scale(0.98);
+}
+
+.errorBox {
+  color: hsl(var(--seat-error-text));
+  background: hsl(var(--seat-error-bg));
+  border: 1px solid hsl(var(--seat-error-border));
+}
+
+.scrollRegion {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.dialogRoot input,
+.dialogRoot select {
+  scroll-margin-block: 2rem;
+}
+
+@media (max-width: 640px) {
+  .dialogRoot input,
+  .dialogRoot select {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pressable {
+    transition: none;
+  }
+  .pressable:active:not(:disabled):not(:focus-visible) {
+    transform: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .surface {
+    box-shadow: none;
+    border-color: hsl(var(--foreground) / 0.5);
+  }
+}
+
+@media (forced-colors: active) {
+  .surface,
+  .errorBox {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+}
