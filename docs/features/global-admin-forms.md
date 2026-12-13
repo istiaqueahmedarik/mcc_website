@@ -37,7 +37,7 @@ Response deletion keeps responses immutable by default: updates are always rejec
 
 Use a **disposable local PostgreSQL database named `forms_test`**. The verification scripts refuse hosted/non-loopback database URLs. `server/tests/fixtures/global-forms-baseline.sql` is a minimal synthetic test baseline, not a production bootstrap.
 
-After applying that fixture, the existing saved report/source migrations, and both feature migrations, run from the repository root:
+Apply the fixture, the saved report/source migrations, the global forms migrations, and `docs/sql/admin-verification-20261202.sql`. Then run from the repository root.
 
 ```bash
 DATABASE_URL=<disposable-local-forms_test-url> bun server/scripts/verify-global-forms.ts

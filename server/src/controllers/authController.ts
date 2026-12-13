@@ -2,27 +2,20 @@ import { sign as JwtSign } from "hono/jwt";
 import { deleteCookie } from "hono/cookie";
 import sql from "../db";
 import { sendEmail } from "../sendEmail";
+import { isVerifiedHandleTaken, judgeHandleError, lockJudgeHandle, normalizeJudgeHandle } from "../services/judgeHandleReview";
+import { enqueueVerificationEmail } from "../services/verificationEmail";
+import { readVerificationSchema, verificationSetupRequired } from "../services/verificationSchema";
 import { markPreEnrollmentClaimsForUser } from "../utils/classroomPreEnrollment";
 import { normalizeMistIdUpdate } from "../utils/basicProfile";
-
-async function isAdminUser(c: any) {
-  const { id, email } = c.get("jwtPayload") || {};
-  if (!id || !email) return false;
-
-  const rows = await sql`
-    select id
-    from users
-    where id = ${id} and email = ${email} and admin = true
-    limit 1
-  `;
-  return rows.length > 0;
-}
+import { isAdminUser } from "../utils/isAdminUser";
 
 function payloadId(c: any) {
   return c.get("jwtPayload")?.id || null;
 }
 
 export const signup = async (c: any) => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object") return c.json({ error: "Invalid registration" }, 400);
   const {
     full_name,
     profile_pic,
@@ -32,10 +25,11 @@ export const signup = async (c: any) => {
     email,
     phone,
     password,
-  } = await c.req.json();
+    cf_id,
+    vjudge_id,
+  } = body;
   try {
-    // Validate password length
-    if (!password || password.length < 8) {
+    if (typeof password !== "string" || password.length < 8) {
       return c.json(
         { error: "Password must be at least 8 characters long" },
         400,
@@ -60,16 +54,40 @@ export const signup = async (c: any) => {
       );
     }
 
-    const exists = await sql`select * from users where email = ${email}`;
+    const cfHandle = normalizeJudgeHandle(cf_id);
+    const vjudgeHandle = normalizeJudgeHandle(vjudge_id);
+    const cfError = judgeHandleError("cf", cfHandle);
+    const vjudgeError = judgeHandleError("vjudge", vjudgeHandle);
+    if (cfError) return c.json({ error: cfError, field: "cf_id" }, 400);
+    if (vjudgeError) return c.json({ error: vjudgeError, field: "vjudge_id" }, 400);
+
+    const schema = await readVerificationSchema(sql);
+    if (!schema.signup_ready) {
+      return c.json({ error: "Signup is temporarily unavailable while account verification is being set up. Please try again later." }, 503);
+    }
+
+    const exists = await sql`select 1 from users where email = ${email}`;
     if (exists.length > 0) {
       return c.json({ error: "This email already exists" }, 400);
+    }
+    if (await isVerifiedHandleTaken(sql, "cf", cfHandle)) {
+      return c.json({ error: "This Codeforces handle is already linked to an MCC account", field: "cf_id" }, 409);
+    }
+    if (await isVerifiedHandleTaken(sql, "vjudge", vjudgeHandle)) {
+      return c.json({ error: "This VJudge username is already linked to an MCC account", field: "vjudge_id" }, 409);
     }
     const hash = await Bun.password.hash(password);
     const result = await sql.begin(async (tx) => {
       const inserted = await tx`INSERT INTO users (full_name, profile_pic, mist_id, mist_id_card, email, phone, password, batch_name, granted)
         VALUES (${full_name}, ${profile_pic}, ${Number(normalizedMistId)}, ${mist_id_card}, ${email}, ${phone}, ${hash}, ${normalizedBatchName}, false)
         RETURNING id`;
-      if (inserted[0]?.id) await markPreEnrollmentClaimsForUser(inserted[0].id, tx);
+      const userId = inserted[0].id;
+      await tx`
+        insert into public.signup_handle_reviews (user_id, cf_id, vjudge_id)
+        values (${userId}, ${cfHandle}, ${vjudgeHandle})
+      `;
+      await markPreEnrollmentClaimsForUser(userId, tx);
+      await enqueueVerificationEmail(tx, ["signup"], schema.email_ready);
       return inserted;
     });
     return c.json({ result });
@@ -284,37 +302,66 @@ export const pendingUser = async (c: any) => {
     if (!(await isAdminUser(c))) {
       return c.json({ error: "Admin access required" }, 403);
     }
+    c.header("Cache-Control", "no-store");
 
+    const schema = await readVerificationSchema(sql);
+    const signupHandles = schema.signup_ready
+      ? sql`signup.cf_id as signup_cf_id, signup.vjudge_id as signup_vjudge_id`
+      : sql`null::text as signup_cf_id, null::text as signup_vjudge_id`;
+    const signupJoin = schema.signup_ready
+      ? sql`left join public.signup_handle_reviews signup on signup.user_id = u.id`
+      : sql``;
     const result = await sql`
-      select u.*,
+      select u.id, u.full_name, u.email, u.mist_id::text, u.batch_name, u.mist_id_card,
+        ${signupHandles},
         case when u.account_review_origin = 'profile_change' then 'profile_change' else 'signup' end as review_type,
-        review.prior_values as profile_review_prior_values,
-        review.proposed_values as profile_review_proposed_values
+        review.prior_values ->> 'full_name' as prior_full_name
       from users u
+      ${signupJoin}
       left join lateral (
-        select prior_values, proposed_values from global_form_profile_reviews
+        select prior_values from global_form_profile_reviews
         where user_id = u.id and status = 'pending' order by created_at desc limit 1
       ) review on true
-      where u.granted = false
+      where u.granted = false and u.is_pre_enrolled is not true
+      order by u.created_at desc, u.id
     `;
-    return c.json({ result });
+    return c.json({ result, setup_required: !schema.signup_ready || !schema.email_ready || !schema.handle_changes_ready });
   } catch (error) {
-    console.log(error);
-    return c.json({ error: "error" }, 400);
+    console.error("Failed to load account reviews", (error as { code?: string })?.code || "UNKNOWN");
+    return c.json({ error: "Unable to load account reviews" }, 500);
   }
 };
 
 export const rejectUser = async (c: any) => {
-  const { userId } = await c.req.json();
   try {
     if (!(await isAdminUser(c))) {
       return c.json({ error: "Admin access required" }, 403);
     }
 
-    const profileChange = await sql.begin(async (tx) => {
-      const users = await tx`select * from users where id = ${userId} for update`;
+    const { userId, reviewType, reviewedName } = await c.req.json();
+    if (!userId) return c.json({ error: "Missing user ID" }, 400);
+
+    const result = await sql.begin(async (tx) => {
+      const users = await tx`
+        select id, email, full_name, granted, account_review_origin from users
+        where id = ${userId} and is_pre_enrolled is not true for update
+      `;
       const user = users[0];
-      if (!user || user.account_review_origin !== "profile_change") return null;
+      if (!user || user.granted !== false || (reviewType && user.account_review_origin !== reviewType) ||
+          (reviewedName !== undefined && reviewedName !== user.full_name)) return null;
+      if (user.account_review_origin === "signup") {
+        const { signup_ready } = await readVerificationSchema(tx);
+        const applications = signup_ready
+          ? await tx`select user_id from public.signup_handle_reviews where user_id = ${userId}`
+          : [];
+        if (!applications.length) return { error: "This earlier request may belong to an existing account. The account was kept.", code: "EARLIER_REVIEW" };
+        const [enrollment] = await tx`
+          select 1 from classroom_students where student_id = ${userId} or claimed_user_id = ${userId} limit 1
+        `;
+        if (enrollment) return { error: "This applicant has a classroom enrollment or a pending link. The application was kept.", code: "CLASSROOM_ENROLLMENT" };
+        await tx`delete from users where id = ${userId}`;
+        return { id: user.id, email: user.email, full_name: user.full_name, review_type: "signup" };
+      }
       const reviews = await tx`
         select * from global_form_profile_reviews
         where user_id = ${userId} and status = 'pending' order by created_at desc limit 1 for update
@@ -322,7 +369,7 @@ export const rejectUser = async (c: any) => {
       const review = reviews[0];
       if (!review) return null;
       const proposedName = review.proposed_values?.full_name;
-      if (user.full_name !== proposedName) return { conflict: true };
+      if (user.full_name !== proposedName) return null;
       const hasPriorName = Object.prototype.hasOwnProperty.call(review.prior_values || {}, "full_name");
       const storedPriorName = hasPriorName ? review.prior_values.full_name : undefined;
       const priorName = storedPriorName === null || typeof storedPriorName === "string" ? storedPriorName : user.full_name;
@@ -334,19 +381,15 @@ export const rejectUser = async (c: any) => {
         update global_form_profile_reviews set status = 'rejected', reviewed_by = ${payloadId(c)}, reviewed_at = now()
         where id = ${review.id}
       `;
-      return { ...user, full_name: priorName, review_type: "profile_change" };
+      return { id: user.id, email: user.email, full_name: priorName, review_type: "profile_change" };
     });
-    if (profileChange?.conflict) return c.json({ error: "Profile changed; reload before reviewing", code: "REVIEW_STALE" }, 409);
-    if (profileChange) return c.json({ result: [profileChange] });
-
-    const result = await sql`
-      delete from users where id = ${userId} and account_review_origin = 'signup' and granted = false returning *
-    `;
-    if (result.length === 0) return c.json({ error: "User review state changed; reload and try again" }, 409);
-    await sendEmail(
-      result[0].email,
+    if (!result) return c.json({ error: "Review state changed. Open the latest request before reviewing again.", code: "REVIEW_STALE" }, 409);
+    if ("error" in result) return c.json(result, 409);
+    if (result.review_type === "profile_change") return c.json({ result: [{ id: result.id, review_type: result.review_type }] });
+    void sendEmail(
+      result.email,
       "MIST Computer Club - Account Registration Status",
-      `Dear ${result[0].full_name},
+      `Dear ${result.full_name},
 
 Thank you for your interest in joining the MIST Computer Club community.
 
@@ -371,7 +414,7 @@ Military Institute of Science and Technology`,
             
             <h2 style="color: #1f2937; margin-bottom: 16px; font-size: 18px; font-weight: 600;">Account Registration Status</h2>
             
-            <p style="color: #374151; line-height: 1.6; margin-bottom: 12px; font-weight: 400;">Dear <strong>${result[0].full_name}</strong>,</p>
+            <p style="color: #374151; line-height: 1.6; margin-bottom: 12px; font-weight: 400;">Dear <strong>${result.full_name}</strong>,</p>
             
             <p style="color: #374151; line-height: 1.6; margin-bottom: 16px; font-weight: 400;">
               Thank you for your interest in joining the MIST Computer Club community.
@@ -422,7 +465,7 @@ Military Institute of Science and Technology`,
         </div>
       `,
     );
-    return c.json({ result });
+    return c.json({ result: [{ id: result.id, review_type: result.review_type }] });
   } catch (error) {
     console.log(error);
     return c.json({ error: "error" }, 400);
@@ -430,43 +473,74 @@ Military Institute of Science and Technology`,
 };
 
 export const acceptUser = async (c: any) => {
-  const { userId } = await c.req.json();
   try {
     if (!(await isAdminUser(c))) {
       return c.json({ error: "Admin access required" }, 403);
     }
 
+    const { userId, reviewType, reviewedName, signupReview } = await c.req.json();
+    if (!userId) return c.json({ error: "Missing user ID" }, 400);
+
     const result = await sql.begin(async (tx) => {
-      const current = await tx`select id, full_name, granted, account_review_origin from users where id = ${userId} for update`;
-      if (!current[0]) return [];
-      if (current[0].granted) return [{ __conflict: true }];
-      const reviewType = current[0]?.account_review_origin === "profile_change" ? "profile_change" : "signup";
-      if (reviewType === "profile_change") {
+      const [user] = await tx`
+        select id, email, full_name, mist_id::text, mist_id_card, granted, account_review_origin
+        from users where id = ${userId} and is_pre_enrolled is not true for update
+      `;
+      const stale = { error: "Review state changed. Open the latest request before reviewing again.", code: "REVIEW_STALE" };
+      if (!user || user.granted !== false || (reviewType && user.account_review_origin !== reviewType) ||
+          (reviewedName !== undefined && reviewedName !== user.full_name)) return stale;
+
+      const { signup_ready } = await readVerificationSchema(tx);
+      if (!signup_ready && signupReview) return verificationSetupRequired;
+      const [handles] = signup_ready
+        ? await tx`select cf_id, vjudge_id from public.signup_handle_reviews where user_id = ${userId}`
+        : [];
+      if (user.account_review_origin === "profile_change") {
+        if (handles) return stale;
         const reviews = await tx`
           select id, proposed_values from global_form_profile_reviews
           where user_id = ${userId} and status = 'pending' order by created_at desc limit 1 for update
         `;
-        if (!reviews[0] || current[0].full_name !== reviews[0].proposed_values?.full_name) {
-          return [{ __conflict: true }];
+        if (!reviews[0] || user.full_name !== reviews[0].proposed_values?.full_name) {
+          return stale;
         }
+        await tx`
+          update global_form_profile_reviews set status = 'approved', reviewed_by = ${payloadId(c)}, reviewed_at = now()
+          where id = ${reviews[0].id}
+        `;
       }
-      const rows = await tx`
-        update users set granted = true, account_review_origin = 'signup'
-        where id = ${userId} and granted = false returning *
-      `;
-      if (rows[0]) await tx`
-        update global_form_profile_reviews set status = 'approved', reviewed_by = ${payloadId(c)}, reviewed_at = now()
-        where user_id = ${userId} and status = 'pending'
-      `;
-      return rows.map((row: any) => ({ ...row, review_type: reviewType }));
+
+      if (handles) {
+        if (signupReview?.cf_id !== handles.cf_id || signupReview?.vjudge_id !== handles.vjudge_id ||
+            signupReview?.full_name !== user.full_name || signupReview?.mist_id !== user.mist_id ||
+            signupReview?.mist_id_card !== user.mist_id_card) return stale;
+
+        await lockJudgeHandle(tx, "cf", handles.cf_id);
+        await lockJudgeHandle(tx, "vjudge", handles.vjudge_id);
+        if (await isVerifiedHandleTaken(tx, "cf", handles.cf_id, userId)) {
+          return { error: "This Codeforces handle is already verified on another account.", code: "HANDLE_TAKEN" };
+        }
+        if (await isVerifiedHandleTaken(tx, "vjudge", handles.vjudge_id, userId)) {
+          return { error: "This VJudge username is already verified on another account.", code: "HANDLE_TAKEN" };
+        }
+        await tx`
+          update users set granted = true, account_review_origin = 'signup',
+            cf_id = ${handles.cf_id}, cf_verified = true, vjudge_id = ${handles.vjudge_id}, vjudge_verified = true
+          where id = ${userId}
+        `;
+        await tx`delete from public.signup_handle_reviews where user_id = ${userId}`;
+      } else {
+        await tx`update users set granted = true, account_review_origin = 'signup' where id = ${userId}`;
+      }
+      return { id: user.id, email: user.email, full_name: user.full_name, review_type: user.account_review_origin };
     });
-    if (result.length === 0) return c.json({ error: "User not found" }, 404);
-    if (result[0].__conflict) return c.json({ error: "Review state changed; reload before reviewing", code: "REVIEW_STALE" }, 409);
-    if (result[0].review_type === "profile_change") return c.json({ result });
-    await sendEmail(
-      result[0].email,
+    if ("error" in result) return c.json(result, result.code === verificationSetupRequired.code ? 503 : 409);
+    const response = { result: [{ id: result.id, review_type: result.review_type }] };
+    if (result.review_type === "profile_change") return c.json(response);
+    void sendEmail(
+      result.email,
       "MIST Computer Club - Welcome! Account Approved",
-      `Dear ${result[0].full_name},
+      `Dear ${result.full_name},
 
 Congratulations and welcome to the MIST Computer Club!
 
@@ -491,7 +565,7 @@ Military Institute of Science and Technology`,
             
             <h2 style="color: #059669; margin-bottom: 16px; font-size: 20px; font-weight: 600;">🎉 Welcome! Account Approved</h2>
             
-            <p style="color: #374151; line-height: 1.6; margin-bottom: 12px; font-weight: 400;">Dear <strong>${result[0].full_name}</strong>,</p>
+            <p style="color: #374151; line-height: 1.6; margin-bottom: 12px; font-weight: 400;">Dear <strong>${result.full_name}</strong>,</p>
             
             <div style="background-color: #ecfdf5; border-left: 4px solid #10b981; padding: 16px; margin: 16px 0; border-radius: 4px;">
               <p style="color: #047857; margin: 0; font-weight: 500; line-height: 1.5;">
@@ -540,7 +614,7 @@ Military Institute of Science and Technology`,
         </div>
       `,
     );
-    return c.json({ result });
+    return c.json(response);
   } catch (error) {
     console.log(error);
     return c.json({ error: "error" }, 400);

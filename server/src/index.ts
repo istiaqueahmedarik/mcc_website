@@ -27,7 +27,7 @@ import classroomRoute from "./routes/classroomRoute";
 import trainerFormRoute from "./routes/trainerFormRoute";
 import globalFormRoute from "./routes/globalFormRoute";
 import seatPlanRoute from "./routes/seatPlanRoute";
-import seatPlanAdminRoute from "./routes/seatPlanAdminRoute";
+import { startVerificationEmailWorker } from "./services/verificationEmail";
 import { websocket } from "./utils/bunWebSocket";
 import {
   autoStartScheduledRooms,
@@ -74,6 +74,8 @@ app.route("/trainer-forms", trainerFormRoute);
 app.route("/global-forms", globalFormRoute);
 app.route("/seat-plans/admin", seatPlanAdminRoute);
 app.route("/seat-plans", seatPlanRoute);
+
+startVerificationEmailWorker();
 
 let autoStartSchedulerInFlight = false;
 let autoStartConsecutiveDbFailures = 0;

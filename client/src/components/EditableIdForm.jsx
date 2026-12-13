@@ -3,7 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useMemo, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 
 export default function EditableIdForm({
   action,
@@ -20,6 +20,7 @@ export default function EditableIdForm({
 }) {
   const initialValue = current || "";
   const [value, setValue] = useState(initialValue);
+  const [error, formAction, pending] = useActionState(action, null);
 
   const canSubmit = useMemo(() => {
     const changed = value.trim() !== initialValue.trim();
@@ -27,7 +28,7 @@ export default function EditableIdForm({
   }, [value, initialValue]);
 
   return (
-    <form action={action} className={`${className} flex items-center gap-2`.trim()}>
+    <form action={formAction} className={`${className} flex flex-wrap items-center gap-2`.trim()}>
       {label && (
         <Label htmlFor={inputId} className="text-sm">
           {label}
@@ -39,6 +40,10 @@ export default function EditableIdForm({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         placeholder={placeholder}
+        aria-label={label || (fieldName === "cf_id" ? "Codeforces handle" : "VJudge username")}
+        aria-describedby={error ? `${inputId}-error` : undefined}
+        maxLength={64}
+        disabled={pending}
         className={inputClassName || "text-xs h-8 profile-focus-ring flex-1"}
         style={{ borderRadius: "var(--profile-radius-sm)" }}
       />
@@ -46,7 +51,7 @@ export default function EditableIdForm({
         type="submit"
         size="sm"
         variant={saveVariant}
-        disabled={!canSubmit}
+        disabled={!canSubmit || pending}
         className={`${saveClassName || "text-xs h-8 px-3 profile-focus-ring"} ${
           !canSubmit ? "opacity-60 cursor-not-allowed" : ""
         }`.trim()}
@@ -58,8 +63,9 @@ export default function EditableIdForm({
           }),
         }}
       >
-        {saveLabel}
+        {pending ? "Saving…" : saveLabel}
       </Button>
+      {error && <p id={`${inputId}-error`} role="alert" className="basis-full text-sm text-red-700 dark:text-red-300">{error}</p>}
     </form>
   );
 }

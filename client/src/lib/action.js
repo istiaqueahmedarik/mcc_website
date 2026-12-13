@@ -7,7 +7,7 @@ import { cache } from "react";
 import { createClient } from "../utils/supabase/server";
 import { clearAuthCookies, setAuthCookies } from "./auth-cookies";
 import { getSafeReturnPath } from "./safe-return-path.mjs";
-import { validateSignupImages } from "./signup-validation.mjs";
+import { validateSignupHandles, validateSignupImages } from "./signup-validation.mjs";
 
 const serverBase =
   (process.env.SERVER_URL || process.env.NEXT_PUBLIC_SERVER_URL || "").replace(
@@ -426,6 +426,10 @@ export async function signUp(formData) {
     };
   }
 
+  const { handles, errors } = validateSignupHandles(raw);
+  const field = Object.keys(errors)[0];
+  if (field) return { success: false, message: errors[field], field };
+
   const imageError = validateSignupImages(raw);
   if (imageError) {
     return {
@@ -463,11 +467,12 @@ export async function signUp(formData) {
     };
   }
   raw.mist_id_card = url;
-  const response = await post("auth/signup", raw);
+  const response = await post("auth/signup", { ...raw, ...handles });
   if (typeof response?.error === "string" && response.error) {
     return {
       success: false,
       message: response.error,
+      field: response.field,
     };
   }
   return { success: response?.result?.[0]?.id != null };
@@ -495,27 +500,6 @@ export async function logout() {
 export async function userProfile() {
   const response = await get_with_token("auth/user/profile");
   if (response.result) return response.result;
-}
-
-export async function pendingUsers() {
-  const response = await get_with_token("auth/user/pendings");
-  if (response.result) return response.result;
-}
-
-export async function rejectUser(previousState, formData) {
-  const response = await post_with_token("auth/user/reject", {
-    userId: previousState,
-  });
-  if (response.error) return response.error;
-  revalidatePath("/grantuser");
-}
-
-export async function acceptUser(previousState, formData) {
-  const response = await post_with_token("auth/user/accept", {
-    userId: previousState,
-  });
-  if (response.error) return response.error;
-  revalidatePath("/grantuser");
 }
 
 export async function getVjudgeID() {

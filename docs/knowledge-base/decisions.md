@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-12-02 - Preserve verified identities through replacement review
+
+The administrator's profile owns the shared recipient. Submission transactions record alerts even while delivery is paused. The worker removes an alert after SMTP acceptance, with capped backoff for failures. Name-review rejection restores the recorded prior name. Provider replacement approval is the point at which the new handle becomes canonical. Older account requests without signup provenance can be approved and keep their accounts. Before deleting a rejected signup, check both active classroom enrollments and pending links for that applicant.
+
+## 2026-12-02 - Keep submitted signup handles private until review
+
+New applications hold submitted handles in `signup_handle_reviews`. Approval locks the pending account and checks the identity and handle values shown to the reviewer. It then grants access and writes both verified handles in one transaction. Earlier applications remain eligible for account-only approval. Provider decisions serialize by normalized handle to catch concurrent approvals across the two review routes while preserving existing data.
+
+New queue entries and their notification records commit together. A single admin-configured recipient receives messages with a queue link. The outbox holds review categories and retry metadata. Email delivery runs outside the request and applicant data stays in the admin queue.
+
 ## 2026-11-16 - Remove the live status card
 
 User requested removal of the connection-status card. Show only Submitted, Currently completing, and Needs verification in a responsive three-column row; retain background updates and fallback behavior. This supersedes the visible connection-mode labels below.

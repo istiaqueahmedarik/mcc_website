@@ -22,6 +22,7 @@ import {
   getDiscordStatus as getDiscordStatusHandler,
   handleDiscordCallback as handleDiscordCallbackHandler,
 } from "../controllers/discordController";
+import { getVerificationEmailSettings, updateVerificationEmailSettings } from "../controllers/verificationEmailController";
 
 const route = new Hono();
 
@@ -80,6 +81,8 @@ route.post("/reset-password", resetPassword);
 route.get("/user/pendings", pendingUser);
 route.post("/user/reject", rejectUser);
 route.post("/user/accept", acceptUser);
+route.get("/user/verification-email", getVerificationEmailSettings);
+route.post("/user/verification-email", updateVerificationEmailSettings);
 route.get("/user/profile", getProfile);
 route.post("/user/change-password", changeOwnPassword);
 route.post("/profile", getProfilePost);

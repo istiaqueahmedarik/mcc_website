@@ -1,4 +1,6 @@
 import sql from "../db";
+import { enqueueVerificationEmail } from "../services/verificationEmail";
+import { supportsStandaloneProfileReviews } from "../services/verificationSchema";
 import { normalizeFullNameUpdate, normalizeMistIdUpdate } from "../utils/basicProfile";
 import { markPreEnrollmentClaimsForUser } from "../utils/classroomPreEnrollment";
 import {
@@ -84,60 +86,6 @@ export const updateClassroomSettings = async (c: Ctx) => {
   } catch (e) {
     console.error(e);
     return c.json({ error: "Failed to save classroom settings" }, 400);
-  }
-};
-
-// ---- Codeforces manual verification (mirrors VJudge flow) ----
-export const setCodeforcesId = async (c: Ctx) => {
-  const { id, email } = c.get("jwtPayload") || {};
-  if (!id || !email) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const { cf_id } = await c.req.json();
-    if (!cf_id || typeof cf_id !== "string") {
-      return c.json({ error: "Invalid cf_id" }, 400);
-    }
-    const rows =
-      await sql`update users set cf_id = ${cf_id}, cf_verified = false where id = ${id} returning id, cf_id, cf_verified`;
-    return c.json({ result: rows[0] });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to set Codeforces ID" }, 400);
-  }
-};
-
-export const listCodeforcesPending = async (c: Ctx) => {
-  const admin = await requireAdmin(c);
-  if (!admin) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const rows =
-      await sql`select id, full_name, email, cf_id, cf_verified, vjudge_id, vjudge_verified from users where cf_id is not null and cf_id <> '' and cf_verified = false order by created_at desc`;
-    return c.json({ result: rows });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to load pending list" }, 400);
-  }
-};
-
-export const verifyCodeforces = async (c: Ctx) => {
-  const admin = await requireAdmin(c);
-  if (!admin) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const { user_id, verified } = await c.req.json();
-    if (!user_id) return c.json({ error: "Missing user_id" }, 400);
-    const flag = verified === false ? false : true;
-    let rows;
-    if (!flag) {
-      rows =
-        await sql`update users set cf_id = null, cf_verified = false where id = ${user_id} returning id, cf_id, cf_verified`;
-    } else {
-      rows =
-        await sql`update users set cf_verified = ${flag} where id = ${user_id} returning id, cf_id, cf_verified`;
-    }
-    if (rows.length === 0) return c.json({ error: "User not found" }, 404);
-    return c.json({ result: rows[0] });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to update verification" }, 400);
   }
 };
 
@@ -257,68 +205,6 @@ order by s.time`;
   }
 };
 
-// ---- VJudge verification helpers/endpoints ----
-async function requireAdmin(c: any) {
-  const { id, email } = c.get("jwtPayload") || {};
-  if (!id || !email) return null;
-  const rows =
-    await sql`select id from users where id = ${id} and email = ${email} and admin = true`;
-  if (rows.length === 0) return null;
-  return rows[0];
-}
-
-export const setVjudgeId = async (c: any) => {
-  const { id, email } = c.get("jwtPayload") || {};
-  if (!id || !email) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const { vjudge_id } = await c.req.json();
-    if (!vjudge_id || typeof vjudge_id !== "string") {
-      return c.json({ error: "Invalid vjudge_id" }, 400);
-    }
-    const rows =
-      await sql`update users set vjudge_id = ${vjudge_id}, vjudge_verified = false where id = ${id} returning id, vjudge_id, vjudge_verified`;
-    return c.json({ result: rows[0] });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to set VJudge ID" }, 400);
-  }
-};
-
-export const listVjudgePending = async (c: any) => {
-  const admin = await requireAdmin(c);
-  if (!admin) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const rows =
-      await sql`select id, full_name, email, vjudge_id, vjudge_verified, cf_id, cf_verified from users where vjudge_id is not null and vjudge_id <> '' and vjudge_verified = false order by created_at desc`;
-    return c.json({ result: rows });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to load pending list" }, 400);
-  }
-};
-
-export const verifyVjudge = async (c: any) => {
-  const admin = await requireAdmin(c);
-  if (!admin) return c.json({ error: "Unauthorized" }, 401);
-  try {
-    const { user_id, verified } = await c.req.json();
-    if (!user_id) return c.json({ error: "Missing user_id" }, 400);
-    const flag = verified === false ? false : true;
-    let rows;
-    if (!flag)
-      rows =
-        await sql`update users set vjudge_id = null, vjudge_verified = false where id = ${user_id} returning id, vjudge_id, vjudge_verified`;
-    else
-      rows =
-        await sql`update users set vjudge_verified = ${flag} where id = ${user_id} returning id, vjudge_id, vjudge_verified`;
-    if (rows.length === 0) return c.json({ error: "User not found" }, 404);
-    return c.json({ result: rows[0] });
-  } catch (e) {
-    console.error(e);
-    return c.json({ error: "Failed to update verification" }, 400);
-  }
-};
-
 // ---- Profile fields updates ----
 export const setTshirtSize = async (c: any) => {
   const { id, email } = c.get("jwtPayload") || {};
@@ -422,24 +308,35 @@ export const setBasicProfile = async (c: any) => {
     const sanitizedBatch =
       typeof batch_name === "string" ? batch_name.trim() || null : null;
 
-    const rows = await sql.begin(async (tx) => {
+    const outcome = await sql.begin(async (tx) => {
       // Use the same user-first lock order as registration and admin review.
-      const current = await tx`select id, account_review_origin from users where id = ${id} for update`;
-      if (!current[0]) return [];
+      const [current] = await tx`
+        select id, full_name, granted, account_review_origin from users
+        where id = ${id} and email = ${email} and is_pre_enrolled is not true for update
+      `;
+      if (!current) return { user: null };
+      const changedName = shouldUpdateName && current.full_name !== name;
+      const startsReview = changedName && current.granted === true;
+      if (startsReview && !(await supportsStandaloneProfileReviews(tx))) return { setup: true };
+
       const updated = await tx`
         update users
         set
           full_name = case when ${shouldUpdateName} then ${name} else full_name end,
           phone = case when ${shouldUpdatePhone} then ${sanitizedPhone} else phone end,
           batch_name = case when ${shouldUpdateBatch} then ${sanitizedBatch} else batch_name end,
-          granted = case
-            when ${shouldUpdateName} and full_name is distinct from ${name} then false
-            else granted
-          end
+          granted = case when ${changedName} then false else granted end,
+          account_review_origin = case when ${startsReview} then 'profile_change' else account_review_origin end
         where id = ${id}
         returning id, full_name, phone, batch_name, granted
       `;
-      if (shouldUpdateName && current[0].account_review_origin === "profile_change") {
+      if (startsReview) {
+        await tx`
+          insert into global_form_profile_reviews (user_id, prior_values, proposed_values)
+          values (${id}, ${sql.json({ full_name: current.full_name ?? null })}, ${sql.json({ full_name: name })})
+        `;
+        await enqueueVerificationEmail(tx, ["profile_change"]);
+      } else if (changedName && current.account_review_origin === "profile_change") {
         // Keep the original rejection baseline; administrators review the latest proposal.
         await tx`
           update global_form_profile_reviews
@@ -447,11 +344,12 @@ export const setBasicProfile = async (c: any) => {
           where user_id = ${id} and status = 'pending'
         `;
       }
-      return updated;
+      return { user: updated[0] };
     });
 
-    if (rows.length === 0) return c.json({ error: "User not found" }, 404);
-    return c.json({ result: rows[0] });
+    if (outcome.setup) return c.json({ error: "Profile name review setup is required before changing your name." }, 503);
+    if (!outcome.user) return c.json({ error: "User not found" }, 404);
+    return c.json({ result: outcome.user });
   } catch (e) {
     console.error(e);
     return c.json({ error: "Failed to set basic profile" }, 400);

@@ -1,5 +1,12 @@
 # Doc Usage
 
+## 2026-12-02 - Admin verification
+
+- PostgreSQL row locks and `SKIP LOCKED` informed the review and mail delivery transactions. [PostgreSQL locking](https://www.postgresql.org/docs/current/explicit-locking.html)
+- Supabase's Data API access model informed the private table grants and RLS settings. [Supabase API security](https://supabase.com/docs/guides/api/securing-your-api)
+- Dashboard navigation and in-place updates use Next.js history integration and TanStack Query cache updates. [Next.js navigation](https://nextjs.org/docs/app/getting-started/linking-and-navigating#native-history-api) · [TanStack QueryClient](https://tanstack.com/query/v5/docs/reference/QueryClient)
+- Dialog focus and responsive control sizes follow the dashboard design system and Vercel's interaction guidelines. [Vercel Web Interface Guidelines](https://vercel.com/design/guidelines)
+
 ## 2026-09-19 - codeforces-group-contest-source - Implementation Docs Used
 
 Source:
