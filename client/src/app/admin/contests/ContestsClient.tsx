@@ -5,38 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Calendar, Clock, Search, Filter, Link2, AlertTriangle, Database, RefreshCw, CheckCircle, Eye, EyeOff } from 'lucide-react';
 import { UnifiedContest } from '@/lib/data-sources/unified';
+import { parseContestUrl } from '@/lib/data-sources/contest-url.mjs';
 import { saveContestsList, deleteContestsList, toggleContestPublish } from '@/actions/contest';
-
-function parseContestUrl(urlStr: string): { provider: 'baps' | 'toph'; slug: string } | null {
-  try {
-    const url = urlStr.trim().toLowerCase();
-    
-    if (url.includes('toph.co/c/')) {
-      const parts = urlStr.trim().split('toph.co/c/');
-      if (parts.length > 1) {
-        const slugPart = parts[1].split('/')[0];
-        if (slugPart) {
-          return { provider: 'toph', slug: slugPart };
-        }
-      }
-    }
-    
-    if (url.includes('baps.amarbari.net')) {
-      if (url.includes('/contests/')) {
-        const parts = urlStr.trim().split('/contests/');
-        if (parts.length > 1) {
-          const slugPart = parts[1].split('/')[0];
-          if (slugPart) {
-            return { provider: 'baps', slug: slugPart };
-          }
-        }
-      }
-    }
-  } catch (e) {
-    console.error('URL parse error', e);
-  }
-  return null;
-}
 
 export default function ContestsClient({ 
   initialContests, 
