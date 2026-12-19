@@ -542,3 +542,10 @@ From repository root, `bun test src/services/contestScoringService.test.ts src/s
 
 Not verified:
 Hosted database, authenticated browser workflow, external provider credentials, production deployment, and full TypeScript type checking. No migration or environment change is required. This is a bounded backend bugfix; the UI is unchanged.
+
+
+## 2026-12-19 - BAPS public API compatibility
+
+Source: `docs/reviews/baps-api-compatibility-20261219.md`.
+
+The bounded BAPS fetch fix used AGENTS.md, CONTRIBUTING.md, relevant provider/pagination knowledge-base rules, the Jev router and diagnosing-bugs skill, and fresh unauthenticated reads of the linked BAPS page and current API. The current API retains the prior JSON contract on `api.bapsoj.org`; the previous host returned 403. Preserve full-operation legacy fallback, complete paging, hours-to-minutes normalization and exact-domain parsing. Synthetic regression tests and direct adapter reads are distinct from authenticated browser, database and deployment verification. Saved standings/list behavior remains unchanged.
