@@ -87,7 +87,11 @@ try {
   check(stats.json.submitted === 1 && stats.json.active === 0 && stats.json.revision === 1, 'dashboard reconciles response and revision');
   const responses = await request(`/global-forms/manage/campaigns/${campaign.id}/responses?q=Synthetic&page=1`, admin);
   check(responses.status === 200 && responses.json.total === 1, 'response search and pagination work');
-  check((await request(`/global-forms/manage/campaigns/${campaign.id}`, admin, {title:'Mutated',slug},'PUT')).status >= 400, 'open campaign cannot be edited');
+  const edited = await request(`/global-forms/manage/campaigns/${campaign.id}`, admin, {title:'Corrected title',description:'Corrected description'},'PUT');
+  check(edited.status === 200 && edited.json.campaign.title === 'Corrected title' && edited.json.campaign.slug === slug && edited.json.campaign.status === 'open', 'open campaign title and description can be edited without changing link or status');
+  check((await request(`/global-forms/manage/campaigns/${campaign.id}`, admin, {title:'',description:'x'},'PUT')).status === 400, 'blank title is rejected');
+  check((await request(`/global-forms/manage/campaigns/${campaign.id}`, student, {title:'Hacked',description:'x'},'PUT')).status === 403, 'student cannot edit a campaign');
+  check((await request(`/global-forms/manage/campaigns/${campaign.id}`, undefined, {title:'Hacked',description:'x'},'PUT')).status === 401, 'unauthenticated user cannot edit a campaign');
   check((await request(`/global-forms/manage/campaigns/${campaign.id}/end`, admin, {})).status === 200, 'campaign ended');
   const clonedCampaign = await request(`/global-forms/manage/campaigns/${campaign.id}/clone`,admin,{});
   check(clonedCampaign.status===201 && clonedCampaign.json.campaign.status==='draft' && clonedCampaign.json.campaign.revision===0,'ended campaign clones into an empty draft');

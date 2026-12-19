@@ -263,21 +263,17 @@ export async function deleteCampaign(c: Ctx) {
 export async function updateCampaign(c: Ctx) {
   if (!(await requireAdmin(c))) return c.json({ error: "Admin access required" }, 403);
   const body = await c.req.json();
-  const title = typeof body.title === "string" ? body.title.trim().slice(0, 160) : "";
-  const description = typeof body.description === "string" ? body.description.trim().slice(0, 2000) : "";
-  const slug = normalizeSlug(body.slug);
-  if (!title || !slug) return c.json({ error: "Title and a valid slug are required" }, 400);
-  try {
-    const rows = await sql`
-      update global_form_campaigns set title = ${title}, description = ${description}, slug = ${slug}, updated_at = now()
-      where id = ${c.req.param("id")} and status = 'draft' returning *
-    `;
-    if (!rows[0]) return c.json({ error: "Draft campaign not found" }, 404);
-    return c.json({ campaign: campaignShape(rows[0]) });
-  } catch (error: any) {
-    if (error?.code === "23505") return c.json({ error: "Campaign slug already exists" }, 409);
-    throw error;
-  }
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  if (!title) return c.json({ error: "Campaign title is required." }, 400);
+  if (title.length > 160) return c.json({ error: "Title must be 160 characters or fewer." }, 400);
+  if (description.length > 2000) return c.json({ error: "Description must be 2000 characters or fewer." }, 400);
+  const rows = await sql`
+    update global_form_campaigns set title = ${title}, description = ${description}, updated_at = now()
+    where id = ${c.req.param("id")} returning *
+  `;
+  if (!rows[0]) return c.json({ error: "Campaign not found" }, 404);
+  return c.json({ campaign: campaignShape(rows[0]) });
 }
 
 async function transitionCampaign(c: Ctx, from: "draft" | "open" | "ended", to: "open" | "ended") {
