@@ -11,7 +11,7 @@ import { Bell, ListFilter, Pencil, Trash2 } from 'lucide-react'
 import { Link } from 'next-view-transitions'
 
 const CourseLayout = async ({ children, params }) => {
-  const { course_id } = params
+  const { course_id } = await params
   const user = await get_with_token('auth/user/profile')
   const binded = deleteCourse.bind(null, course_id)
   return (

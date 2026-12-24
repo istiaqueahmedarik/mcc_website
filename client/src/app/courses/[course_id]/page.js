@@ -13,7 +13,7 @@ import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
 const SingleCourse = async ({ params }) => {
-  const { course_id } = params
+  const { course_id } = await params
   let course = await getCourse(course_id)
   if (course.length === 0) {
     redirect('/courses')
