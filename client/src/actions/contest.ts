@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { getBapsContests, getBapsStandings } from '@/lib/data-sources/baps';
 import { getTophContests, getTophStandings } from '@/lib/data-sources/toph';
+import { fetchProgsityStandings, ProgsityError } from '@/lib/data-sources/progsity';
+import { providerName } from '@/lib/data-sources/providers';
 import { UnifiedContest, UnifiedStandingsResponse, ContestProvider, processCustomRanks } from '@/lib/data-sources/unified';
 
 const API = (process.env.SERVER_URL || process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:5000').replace(/\/+$/, '');
@@ -122,21 +124,93 @@ function filterAndReprocessStandings(standings: any[] | undefined, blacklist: Se
   return processCustomRanks(filtered);
 }
 
-export async function getContestStandings(provider: ContestProvider, slug: string): Promise<UnifiedStandingsResponse | null> {
+type StandingsResult = { data: UnifiedStandingsResponse | null; error?: string };
+
+async function loadBlacklist(): Promise<Set<string>> {
+  const blacklistSet = new Set<string>();
   try {
-    // Fetch blacklist
-    const blacklistSet = new Set<string>();
-    try {
-      const blacklistRes = await fetch(`${API}/saved-standings/blacklist`, { cache: 'no-store' });
-      if (blacklistRes.ok) {
-        const blData = await blacklistRes.json();
-        if (blData.success && blData.blacklist) {
-          blData.blacklist.forEach((b: string) => blacklistSet.add(b.toLowerCase().trim()));
-        }
+    const blacklistRes = await fetch(`${API}/saved-standings/blacklist`, { cache: 'no-store' });
+    if (blacklistRes.ok) {
+      const blData = await blacklistRes.json();
+      if (blData.success && blData.blacklist) {
+        blData.blacklist.forEach((b: string) => blacklistSet.add(b.toLowerCase().trim()));
       }
-    } catch (err) {
-      console.error('Failed to load blacklist', err);
     }
+  } catch (err) {
+    console.error('Failed to load blacklist', err);
+  }
+  return blacklistSet;
+}
+
+/** Fetch a provider's live board, then apply university aliases and the team blacklist. */
+async function loadLiveStandings(provider: ContestProvider, slug: string, blacklistSet: Set<string>): Promise<StandingsResult> {
+  const unavailable = `${providerName(provider)} standings could not be loaded.`;
+  let liveData: UnifiedStandingsResponse | null = null;
+  try {
+    if (provider === 'baps') {
+      liveData = await getBapsStandings(slug);
+    } else if (provider === 'toph') {
+      liveData = await getTophStandings(slug);
+    } else if (provider === 'progsity') {
+      liveData = await fetchProgsityStandings(slug);
+    } else {
+      return { data: null, error: 'Unknown contest platform.' };
+    }
+  } catch (error) {
+    if (error instanceof ProgsityError) return { data: null, error: error.message };
+    console.error(`Failed to load live standings for ${provider} ${slug}`, error);
+    return { data: null, error: unavailable };
+  }
+  if (!liveData) return { data: null, error: unavailable };
+
+  // Fetch and apply university aliases to live data
+  try {
+    const aliasesList = await getUniversityAliases();
+    if (aliasesList && aliasesList.length > 0) {
+      const aliasMap = new Map<string, string>();
+      aliasesList.forEach(a => {
+        aliasMap.set(a.aliasName.trim().toLowerCase(), a.canonicalName);
+      });
+
+      const mapRow = (row: any) => {
+        if (row.institution) {
+          const key = row.institution.trim().toLowerCase();
+          if (aliasMap.has(key)) {
+            row.institution = aliasMap.get(key)!;
+          }
+        }
+        if (row.skippedTeams && Array.isArray(row.skippedTeams)) {
+          row.skippedTeams.forEach(mapRow);
+        }
+      };
+
+      if (liveData.standings) {
+        liveData.standings.forEach(mapRow);
+      }
+    }
+  } catch (e) {
+    console.error('Failed to apply aliases to live standings data', e);
+  }
+
+  const finalStandings = filterAndReprocessStandings(liveData.standings, blacklistSet);
+
+  return {
+    data: {
+      ...liveData,
+      standings: finalStandings,
+      isSaved: false
+    }
+  };
+}
+
+export async function getContestStandings(provider: ContestProvider, slug: string): Promise<UnifiedStandingsResponse | null> {
+  return (await getContestStandingsResult(provider, slug)).data;
+}
+
+/** Like getContestStandings, but also explains why live standings could not be loaded. */
+export async function getContestStandingsResult(provider: ContestProvider, slug: string): Promise<StandingsResult> {
+  try {
+    const blacklistSet = await loadBlacklist();
 
     // 1. Try to fetch from backend DB first
     try {
@@ -146,10 +220,12 @@ export async function getContestStandings(provider: ContestProvider, slug: strin
         if (dbData.success && dbData.saved) {
           const finalStandings = filterAndReprocessStandings(dbData.data?.standings, blacklistSet);
           return {
-            ...dbData.data,
-            standings: finalStandings,
-            isSaved: true,
-            savedAt: dbData.savedAt
+            data: {
+              ...dbData.data,
+              standings: finalStandings,
+              isSaved: true,
+              savedAt: dbData.savedAt
+            }
           };
         }
       }
@@ -158,55 +234,33 @@ export async function getContestStandings(provider: ContestProvider, slug: strin
     }
 
     // 2. Fall back to live crawler if not saved
-    let liveData: UnifiedStandingsResponse | null = null;
-    if (provider === 'baps') {
-      liveData = await getBapsStandings(slug);
-    } else if (provider === 'toph') {
-      liveData = await getTophStandings(slug);
-    }
-
-    if (liveData) {
-      // Fetch and apply university aliases to live data
-      try {
-        const aliasesList = await getUniversityAliases();
-        if (aliasesList && aliasesList.length > 0) {
-          const aliasMap = new Map<string, string>();
-          aliasesList.forEach(a => {
-            aliasMap.set(a.aliasName.trim().toLowerCase(), a.canonicalName);
-          });
-
-          const mapRow = (row: any) => {
-            if (row.institution) {
-              const key = row.institution.trim().toLowerCase();
-              if (aliasMap.has(key)) {
-                row.institution = aliasMap.get(key)!;
-              }
-            }
-            if (row.skippedTeams && Array.isArray(row.skippedTeams)) {
-              row.skippedTeams.forEach(mapRow);
-            }
-          };
-
-          if (liveData.standings) {
-            liveData.standings.forEach(mapRow);
-          }
-        }
-      } catch (e) {
-        console.error('Failed to apply aliases to live standings data', e);
-      }
-
-      const finalStandings = filterAndReprocessStandings(liveData.standings, blacklistSet);
-
-      return {
-        ...liveData,
-        standings: finalStandings,
-        isSaved: false
-      };
-    }
-    return null;
+    return await loadLiveStandings(provider, slug, blacklistSet);
   } catch (error) {
     console.error(`Failed to get standings for ${provider} ${slug}`, error);
-    return null;
+    return { data: null, error: 'Standings could not be loaded.' };
+  }
+}
+
+/**
+ * Replace a saved snapshot with fresh live standings. The saved copy is only replaced after a
+ * complete, non-empty live board loads; any failure leaves it untouched.
+ */
+export async function refreshSavedStandings(provider: ContestProvider, slug: string): Promise<{ success: boolean; message: string }> {
+  try {
+    const live = await loadLiveStandings(provider, slug, await loadBlacklist());
+    if (!live.data) {
+      return { success: false, message: `${live.error} The saved copy was kept.` };
+    }
+    if (!live.data.standings || live.data.standings.length === 0) {
+      return { success: false, message: `${providerName(provider)} returned no teams. The saved copy was kept.` };
+    }
+    const saved = await saveContestStandings(provider, slug, live.data);
+    return saved.success
+      ? { success: true, message: 'The saved copy now matches the latest live standings.' }
+      : { success: false, message: `${saved.message}. The saved copy was kept.` };
+  } catch (error) {
+    console.error(`Failed to refresh standings for ${provider} ${slug}`, error);
+    return { success: false, message: 'Live standings could not be loaded. The saved copy was kept.' };
   }
 }
 
