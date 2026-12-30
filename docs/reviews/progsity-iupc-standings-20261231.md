@@ -16,13 +16,13 @@ No migration or environment change is included. Before merge, a maintainer shoul
 6. Admin and public pages under `client/src/app/admin/contests` and `client/src/app/contests`: labels, filter, link box text, source link, `?` pending cells, freeze notice, specific import errors, and the safer re-sync.
 7. Tests: `client/src/lib/data-sources/progsity.test.ts` and `contest-url.test.mjs`.
 
-8. Verification scripts: `client/scripts/verify-progsity-live.ts`, `client/scripts/progsity-standings-fixture.ts` and `client/scripts/verify-progsity-standings-browser.mjs`.
+8. Verification scripts: `client/scripts/verify-progsity-live.mjs`, `client/scripts/progsity-standings-fixture.mjs` and `client/scripts/verify-progsity-standings-browser.mjs`.
 
 ## Validation
 
 - `bun test client/src/lib/data-sources/`: 26 passed / 0 failed (12 new Progsity adapter tests, 9 existing BASPOJ tests, 5 URL tests). The adapter tests cover two pages, identical and changed duplicates, rows moving between pages, pages disagreeing on totals or freeze state, cell mapping, pending/frozen boards, an empty board, unsupported contests, 404, network failure, malformed data, a failure on page 2, 429 retry and give-up, invalid slugs, and non-team entries. Every request is checked for the fixed host, `redirect: 'error'` and no credentials.
 - `node --test client/src/lib/data-sources/contest-url.test.mjs`: 5 passed / 0 failed, including Progsity locale, query and trailing-path forms, and lookalike, API-host, port and credential rejections.
-- `bun client/scripts/verify-progsity-live.ts`: a fresh unauthenticated read of `mu-cse-fest-2026-iupc` through the adapter matched both raw upstream pages. 105/105 teams and 1,155/1,155 cells matched on rank, team, institution, solved count, penalty, attempts, cell penalty and first solve, with 0 mismatches. 11 problems, 300 minutes, not frozen, ended. 45 ranked universities and 3 MIST rows after the existing custom ranking. Member names are not stored.
+- `bun client/scripts/verify-progsity-live.mjs`: a fresh unauthenticated read of `mu-cse-fest-2026-iupc` through the adapter matched both raw upstream pages. 105/105 teams and 1,155/1,155 cells matched on rank, team, institution, solved count, penalty, attempts, cell penalty and first solve, with 0 mismatches. 11 problems, 300 minutes, not frozen, ended. 45 ranked universities and 3 MIST rows after the existing custom ranking. Member names are not stored.
 - Loopback browser check (`verify-progsity-standings-browser.mjs`): built app (`npm run build`, `next start`) against the in-memory saved-standings stand-in, with live Progsity reads. 24 passed / 0 failed. Evidence is in `progsity-iupc-standings-20261231-assets/` (10 screenshots and `results.json`):
   1. A lookalike domain is rejected. The Progsity URL with `/en` and `?tab=standings` opens `/admin/contests/progsity/mu-cse-fest-2026-iupc` (01, 02).
   2. The badge, source link, rank-1 team, institution, penalty and an `attempts/penalty` cell match Progsity (02).

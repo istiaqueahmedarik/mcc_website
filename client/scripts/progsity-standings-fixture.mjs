@@ -1,21 +1,20 @@
-// Usage (from the repository root): FIXTURE_PORT=55451 bun client/scripts/progsity-standings-fixture.ts
+// Usage (from the repository root): FIXTURE_PORT=55451 bun client/scripts/progsity-standings-fixture.mjs
 // Then: cd client && npm run build && SERVER_URL=http://127.0.0.1:55451 npx next start -H 127.0.0.1 -p 55453
 // In-memory stand-in for server/src/routes/savedStandingsRoute.ts, for loopback browser QA only.
 // It mirrors the route's request/response shapes and the combined-universities algorithm.
 const PORT = Number(process.env.FIXTURE_PORT || 55451);
 
-type Key = string;
-const standings = new Map<Key, { provider: string; slug: string; data: any; savedAt: string }>();
-const contests = new Map<Key, { provider: string; slug: string; title: string; startsAt: string | null; durationMinutes: number; savedAt: string; published: boolean; registrationFee: number }>();
-const aliases = new Map<string, string>(); // alias -> canonical
-const blacklist = new Set<string>();
-let listSavedAt: string | null = null;
-const key = (p: string, s: string) => `${p}\u0000${s}`;
-const clone = (v: any) => JSON.parse(JSON.stringify(v));
+const standings = new Map();
+const contests = new Map();
+const aliases = new Map(); // alias -> canonical
+const blacklist = new Set();
+let listSavedAt = null;
+const key = (p, s) => `${p}\u0000${s}`;
+const clone = (v) => JSON.parse(JSON.stringify(v));
 
-function applyAliases(data: any) {
+function applyAliases(data) {
   const map = new Map([...aliases].map(([a, c]) => [a.trim().toLowerCase(), c]));
-  const mapRow = (row: any) => {
+  const mapRow = (row) => {
     if (row.institution && map.has(row.institution.trim().toLowerCase())) row.institution = map.get(row.institution.trim().toLowerCase());
     (row.skippedTeams || []).forEach(mapRow);
   };
@@ -24,19 +23,19 @@ function applyAliases(data: any) {
 
 function combined() {
   const map = new Map([...aliases].map(([a, c]) => [a.trim().toLowerCase(), c]));
-  const contestsList: any[] = [];
-  const universityMap = new Map<string, any>();
+  const contestsList = [];
+  const universityMap = new Map();
   for (const s of standings.values()) {
     const c = contests.get(key(s.provider, s.slug));
     if (!c?.published) continue;
     const contestKey = `${s.provider}-${s.slug}`;
     contestsList.push({ provider: s.provider, slug: s.slug, title: s.data.contest?.title || s.slug });
-    const uni = new Map<string, { score: number; penalty: number; teams: number }>();
+    const uni = new Map();
     for (const team of s.data.standings || []) {
       let inst = team.institution || 'Unknown';
-      if (map.has(inst.trim().toLowerCase())) inst = map.get(inst.trim().toLowerCase())!;
+      if (map.has(inst.trim().toLowerCase())) inst = map.get(inst.trim().toLowerCase());
       if (!uni.has(inst)) uni.set(inst, { score: 0, penalty: 0, teams: 0 });
-      const st = uni.get(inst)!;
+      const st = uni.get(inst);
       st.score += team.score || 0; st.penalty += team.penalty || 0; st.teams += 1;
       for (const skip of team.skippedTeams || []) { st.score += skip.score || 0; st.penalty += skip.penalty || 0; st.teams += 1; }
     }
@@ -53,7 +52,7 @@ function combined() {
   return { success: true, contests: contestsList, universities };
 }
 
-const json = (body: any, status = 200) => Response.json(body, { status });
+const json = (body, status = 200) => Response.json(body, { status });
 
 Bun.serve({
   port: PORT,

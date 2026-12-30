@@ -1,6 +1,6 @@
 // Loopback browser QA for issue #112. Next runs against the in-memory saved-standings fixture;
 // Progsity imports use the real public Progsity API. Writes screenshots and results.json to OUT.
-// Start client/scripts/progsity-standings-fixture.ts and `next start` first (see that file), then:
+// Start client/scripts/progsity-standings-fixture.mjs and `next start` first (see that file), then:
 //   PLAYWRIGHT_MODULE=file:///path/to/playwright-core/index.mjs FORMS_QA_CHROME=/path/to/chrome OUT=/tmp/progsity-qa \
 //     node client/scripts/verify-progsity-standings-browser.mjs
 import fs from 'node:fs';
