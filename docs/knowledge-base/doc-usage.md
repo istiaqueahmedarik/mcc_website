@@ -551,6 +551,12 @@ Source: `docs/reviews/baps-api-compatibility-20261219.md`.
 The bounded BAPS fetch fix used AGENTS.md, CONTRIBUTING.md, relevant provider/pagination knowledge-base rules, the Jev router and diagnosing-bugs skill, and fresh unauthenticated reads of the linked BAPS page and current API. The current API retains the prior JSON contract on `api.bapsoj.org`; the previous host returned 403. Preserve full-operation legacy fallback, complete paging, hours-to-minutes normalization and exact-domain parsing. Synthetic regression tests and direct adapter reads are distinct from authenticated browser, database and deployment verification. Saved standings/list behavior remains unchanged.
 
 
+## 2026-12-31 - Progsity IUPC standings import
+
+Source: `docs/reviews/progsity-iupc-standings-20261231.md`.
+
+Issue #112 used AGENTS.md, CONTRIBUTING.md, the BAPS compatibility review as the provider pattern, and fresh unauthenticated reads of the public Progsity contest and standings endpoints. The captured board confirmed that `attempts` includes the accepted run and that cell penalty already includes the solve minute. Preserve complete-board validation (matching page totals, distinct entries equal `total`), the public team ICPC limit, and the rule that re-sync never removes a saved snapshot before a complete live board loads. Synthetic tests and the direct adapter comparison are distinct from the in-memory saved-standings fixture used for browser checks; no hosted database or deployment was verified.
+
 ## 2026-12-31 - Weekly Solo rating rules
 
 Source: `docs/rsd/weekly-solo-rating-rules-20261231-rsd.md`.

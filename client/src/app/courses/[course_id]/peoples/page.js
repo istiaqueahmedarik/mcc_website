@@ -8,8 +8,7 @@ import {
 import { getCourseIns, getCourseMems } from '@/lib/action'
 
 const page = async ({ params }) => {
-  console.log(params)
-  const { course_id } = params
+  const { course_id } = await params
   const courseInstructors = await getCourseIns(course_id)
   const courseMembers = await getCourseMems(course_id)
   return (

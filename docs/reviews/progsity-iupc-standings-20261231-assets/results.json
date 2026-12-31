@@ -1,0 +1,125 @@
+{
+  "date": "2026-12-30T19:26:53.246Z",
+  "results": [
+    {
+      "name": "lookalike Progsity domain is rejected in the URL box",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Progsity URL with locale and ?tab opens the provider standings page",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "header badge says PROGSITY",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "unsaved warning is shown before saving",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "source link points at the Progsity standings tab",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rank-1 team, institution, solved and penalty render as on Progsity",
+      "ok": true,
+      "detail": "BUET_Silver_hawks | Bangladesh University of Engineering and Technology | 6 solved | 966"
+    },
+    {
+      "name": "solved cell shows attempts/penalty like the other providers",
+      "ok": true,
+      "detail": "4/100"
+    },
+    {
+      "name": "save stores the Progsity snapshot under provider progsity",
+      "ok": true,
+      "detail": "48 top-level rows"
+    },
+    {
+      "name": "reload shows the saved snapshot",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "re-sync with a reachable source replaces the saved copy",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "re-sync confirm explains that a failed fetch keeps the saved copy",
+      "ok": true,
+      "detail": "Replace the saved copy with the latest live standings? If the live standings cannot be loaded completely, the saved copy is kept."
+    },
+    {
+      "name": "failed re-sync shows the reason and keeps the saved copy",
+      "ok": true,
+      "detail": "Progsity could not find this contest. The saved copy was kept."
+    },
+    {
+      "name": "an unknown Progsity contest shows the specific reason",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "frozen snapshot shows the freeze notice",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "pending cell shows ?",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Progsity filter lists the saved Progsity contests only",
+      "ok": true,
+      "detail": "3 Progsity cards, 0 others"
+    },
+    {
+      "name": "publishing a saved Progsity contest works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "public contest list shows the Progsity badge",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "public list keeps BAPS OJ and TOPH OJ badges",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "public Progsity standings render with the source link",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "combined standings include the Progsity column and its universities",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "BAPS standings keep the BAPS OJ link",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "BAPS unsolved cell still shows -tries",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Toph standings keep the Toph link and X cells",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

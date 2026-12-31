@@ -5,11 +5,23 @@ import { useRouter } from 'next/navigation';
 import { UnifiedStandingsResponse, UnifiedStandingsRow, isMistTeam } from '@/lib/data-sources/unified';
 import { Search, Download, Users, Info, Shield, AlertTriangle, Database, RefreshCw, CheckCircle, ExternalLink } from 'lucide-react';
 import { useTheme } from 'next-themes';
-import { saveContestStandings, deleteSavedStandings, updateContestRegistrationFee } from '@/actions/contest';
+import { saveContestStandings, refreshSavedStandings, updateContestRegistrationFee } from '@/actions/contest';
+import { providerName, providerStandingsUrl } from '@/lib/data-sources/providers';
+
+function liveStateNotice(data: UnifiedStandingsResponse): string {
+  if (data.isSaved) {
+    if (data.frozen && data.inProgress) return 'This snapshot was saved while the contest was running and the standings were frozen.';
+    return data.frozen ? 'This snapshot was saved while the standings were frozen.' : 'This snapshot was saved before the contest ended.';
+  }
+  if (data.frozen && data.inProgress) return 'The contest is still running and the standings are frozen.';
+  return data.frozen ? 'The standings are frozen.' : 'The contest is still running.';
+}
 
 export default function StandingsClient({ data }: { data: UnifiedStandingsResponse }) {
   const router = useRouter();
   const [isSaving, setIsSaving] = useState(false);
+  const [syncResult, setSyncResult] = useState<{ success: boolean; message: string } | null>(null);
+  const sourceUrl = providerStandingsUrl(data.contest.provider, data.contest.slug);
   const [isSyncing, setIsSyncing] = useState(false);
   const [mounted, setMounted] = useState(false);
   const { resolvedTheme } = useTheme();
@@ -287,19 +299,17 @@ export default function StandingsClient({ data }: { data: UnifiedStandingsRespon
   };
 
   const handleResyncLive = async () => {
-    if (!confirm('Are you sure you want to re-sync this contest with live data? This will clear the database copy.')) {
+    if (!confirm('Replace the saved copy with the latest live standings? If the live standings cannot be loaded completely, the saved copy is kept.')) {
       return;
     }
     setIsSyncing(true);
+    setSyncResult(null);
     try {
-      const res = await deleteSavedStandings(data.contest.provider, data.contest.slug);
-      if (res.success) {
-        router.refresh();
-      } else {
-        alert(res.message || 'Failed to clear database copy');
-      }
+      const res = await refreshSavedStandings(data.contest.provider, data.contest.slug);
+      setSyncResult(res);
+      if (res.success) router.refresh();
     } catch (err: any) {
-      alert(err.message || 'An error occurred while clearing database copy');
+      setSyncResult({ success: false, message: `${err.message || 'Live standings could not be loaded'}. The saved copy was kept.` });
     } finally {
       setIsSyncing(false);
     }
@@ -435,6 +445,25 @@ export default function StandingsClient({ data }: { data: UnifiedStandingsRespon
               <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
               {isSyncing ? 'Syncing...' : 'Re-sync with Live'}
             </button>
+          </div>
+        )}
+        {syncResult && (
+          <p
+            role={syncResult.success ? 'status' : 'alert'}
+            className={`mt-3 px-4 py-3 rounded-xl border text-xs sm:text-sm ${syncResult.success
+              ? (isBlackAndWhite ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300')
+              : (isBlackAndWhite ? 'bg-red-50 border-red-200 text-red-800' : 'bg-red-500/10 border-red-500/20 text-red-300')}`}
+          >
+            {syncResult.message}
+          </p>
+        )}
+        {(data.frozen || data.inProgress) && (
+          <div className={`mt-3 flex items-start gap-3 p-4 rounded-2xl border text-xs sm:text-sm ${isBlackAndWhite ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/10 border-amber-500/20 text-amber-300'}`}>
+            <Info className="h-5 w-5 shrink-0" />
+            <p>
+              {liveStateNotice(data)}{' '}
+              Cells marked <strong>?</strong> have pending submissions, and the final results may differ. Re-sync after the contest ends and the freeze is lifted.
+            </p>
           </div>
         )}
       </div>
@@ -682,15 +711,12 @@ export default function StandingsClient({ data }: { data: UnifiedStandingsRespon
           <div className="text-xs sm:text-sm">
             You can view the original standings page on{' '}
             <a
-              href={data.contest.provider === 'baps'
-                ? `https://bapsoj.org/contests/${data.contest.slug}`
-                : `https://toph.co/c/${data.contest.slug}/standings`
-              }
+              href={sourceUrl ?? '#'}
               target="_blank"
               rel="noopener noreferrer"
               className={`font-semibold underline transition-colors ${isBlackAndWhite ? 'text-slate-900 hover:text-slate-800' : 'text-blue-400 hover:text-blue-300'}`}
             >
-              {data.contest.provider === 'baps' ? 'BAPS OJ' : 'Toph'}
+              {providerName(data.contest.provider)}
             </a>.
           </div>
         </div>
@@ -966,6 +992,11 @@ export default function StandingsClient({ data }: { data: UnifiedStandingsRespon
                           ? "bg-slate-950 text-white font-extrabold border border-slate-950"
                           : "bg-emerald-500 text-slate-950 font-extrabold";
                         attemptsText = `${stat.tries}/${stat.penalty}`;
+                      } else if (stat.pending) {
+                        statusClass = isBlackAndWhite
+                          ? "bg-white text-slate-700 font-extrabold border border-dashed border-slate-500"
+                          : "bg-amber-400/90 text-slate-950 font-extrabold";
+                        attemptsText = '?';
                       } else if (stat.tries > 0) {
                         statusClass = isBlackAndWhite
                           ? "bg-white text-slate-400 font-medium border border-slate-300 line-through"
@@ -978,7 +1009,7 @@ export default function StandingsClient({ data }: { data: UnifiedStandingsRespon
                       <div
                         key={p.label}
                         className={`flex flex-col items-center justify-center w-12 h-12 rounded-xl text-center shadow-sm select-none transition-all ${statusClass}`}
-                        title={`${p.title} ${stat ? (stat.solved ? '(Solved)' : '(Attempted)') : '(Unattempted)'}`}
+                        title={`${p.title} ${stat ? (stat.solved ? '(Solved)' : stat.pending ? '(Pending)' : stat.tries > 0 ? '(Attempted)' : '(Unattempted)') : '(Unattempted)'}`}
                       >
                         <span className="text-[11px] font-extrabold uppercase leading-none">{p.label}</span>
                         <span className="text-[9px] font-bold mt-1 opacity-90 leading-none">{attemptsText}</span>

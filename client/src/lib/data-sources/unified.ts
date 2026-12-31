@@ -1,4 +1,4 @@
-export type ContestProvider = 'baps' | 'toph';
+export type ContestProvider = 'baps' | 'toph' | 'progsity';
 
 export interface UnifiedContest {
   id: string | number;
@@ -19,6 +19,10 @@ export interface ProblemStat {
   tries: number;
   penalty: number;
   firstSolved?: boolean;
+  /** Contest minute of the accepted run, when the provider reports it. */
+  solvedAtMinute?: number;
+  /** Submissions still hidden by a standings freeze. */
+  pending?: number;
 }
 
 export interface UnifiedStandingsRow {
@@ -38,6 +42,10 @@ export interface UnifiedStandingsResponse {
   standings: UnifiedStandingsRow[];
   isSaved?: boolean;
   savedAt?: string;
+  /** The provider reported frozen standings when this board was loaded. */
+  frozen?: boolean;
+  /** The contest had not ended when this board was loaded. */
+  inProgress?: boolean;
 }
 
 export function isMistTeam(teamName: string, institution: string): boolean {

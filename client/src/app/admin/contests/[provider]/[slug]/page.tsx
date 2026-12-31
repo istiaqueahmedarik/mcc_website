@@ -1,11 +1,12 @@
-import { getContestStandings } from '@/actions/contest';
+import { getContestStandingsResult } from '@/actions/contest';
+import { providerBadge } from '@/lib/data-sources/providers';
 import { ContestProvider } from '@/lib/data-sources/unified';
 import { redirect } from 'next/navigation';
 import StandingsClient from './StandingsClient';
 
 export default async function StandingsPage({ params }: { params: Promise<{ provider: string, slug: string }> }) {
   const resolvedParams = await params;
-  const data = await getContestStandings(resolvedParams.provider as ContestProvider, resolvedParams.slug);
+  const { data, error } = await getContestStandingsResult(resolvedParams.provider as ContestProvider, resolvedParams.slug);
 
   if (data && data.contest.slug !== resolvedParams.slug) {
     redirect(`/admin/contests/${resolvedParams.provider}/${data.contest.slug}`);
@@ -16,7 +17,7 @@ export default async function StandingsPage({ params }: { params: Promise<{ prov
       <div className="min-h-screen bg-[#0b0f19] text-slate-100 flex items-center justify-center">
         <div className="text-center p-8">
           <h1 className="text-2xl font-bold mb-2">Contest or Standings not found.</h1>
-          <p className="text-slate-400">Please check the URL and try again.</p>
+          <p className="text-slate-400">{error || 'Please check the URL and try again.'}</p>
         </div>
       </div>
     );
@@ -31,7 +32,7 @@ export default async function StandingsPage({ params }: { params: Promise<{ prov
           <div>
             <div className="flex items-center gap-3 mb-3 flex-wrap">
               <span className="px-3 py-1 text-xs font-semibold rounded-full bg-slate-200 text-slate-850 dark:bg-slate-800 dark:text-slate-300 uppercase tracking-wider">
-                {data.contest.provider} OJ
+                {providerBadge(data.contest.provider)}
               </span>
             </div>
             <h1 className="text-4xl font-extrabold text-slate-950 dark:text-white tracking-tight mb-2">{data.contest.title}</h1>

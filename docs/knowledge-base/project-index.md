@@ -8,6 +8,17 @@ Issues #119 and #120 (epic #118) record the rating rules before any code is writ
 - Reference check: `scripts/weekly-solo-rules-reference.mjs` with `scripts/weekly-solo-rules-reference.test.mjs` (`node --test`). It recomputes the worked timeline, the decision table and the research examples. It is not production code; #124-#127 own the implementation.
 - Documentation only: no schema, API, UI or environment change.
 
+## 2026-12-31 - Progsity IUPC standings import
+
+Issue #112 adds Progsity as a third saved-standings provider (`progsity`), next to BASPOJ (`baps`) and Toph.
+
+- Adapter: `client/src/lib/data-sources/progsity.ts`. It reads the public `api.progsity.io` contest and `standings?view=auto` endpoints without credentials. It supports only public team ICPC contests and either returns a complete board or throws a `ProgsityError` with a reason. Pages must agree on totals, and distinct `entryId`s must equal `total`.
+- Cells map `attempts` to `tries` (the accepted run is included) and `penaltyMinutes` to `penalty`. Frozen boards keep `pending` and set `frozen`/`inProgress`. Team member names are not stored.
+- URL parsing (`contest-url.mjs`) accepts `progsity.io/{locale}/contests/{slug}`. Labels and source links live in `client/src/lib/data-sources/providers.ts`.
+- "Re-sync with Live" (`refreshSavedStandings` in `client/src/actions/contest.ts`) now replaces a saved snapshot only after a complete, non-empty live board loads, for every provider.
+- No migration. Before merge, confirm that `saved_standings`/`saved_contests` have no `provider` check constraint (query in the RSD).
+- RSD: `docs/rsd/progsity-iupc-standings-20261231-rsd.md`. Review: `docs/reviews/progsity-iupc-standings-20261231.md`.
+
 ## 2026-11-21 - Delete an individual global form response
 
 Issue #63 lets admins delete one response from response details after confirmation.

@@ -35,7 +35,7 @@ function getColumnName(n) {
 }
 
 const CourseContents = async ({ params }) => {
-  const { course_id } = params
+  const { course_id } = await params
   // const courseConts = await getCourseContents(course_id)
   // const user = await get_with_token('auth/user/profile')
 
