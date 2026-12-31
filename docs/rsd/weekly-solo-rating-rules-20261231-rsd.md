@@ -623,7 +623,7 @@ Team selection eligibility, quotas, trials and appeals (see C10). An Elo "form r
 
 ## Handoff
 
-- #122: copy the A9 timeline and the C9 samples as the first hand-calculated fixtures.
+- #122: done. The hand-calculated fixture is `server/tests/fixtures/weekly-solo-rating-fixtures.json`, with its derivation in `docs/features/weekly-solo-rating-fixtures.md`. The A9 timeline and C9 samples remain extra checks.
 - #123: build the migration from C3, with RLS, grants, rollback and manual apply steps.
 - #124–#127: produce the C4 outputs and match A, B3, B4 and B8, including recomputing earlier statuses.
 - #131 and #133: snapshots, publishing and corrections as in C6.

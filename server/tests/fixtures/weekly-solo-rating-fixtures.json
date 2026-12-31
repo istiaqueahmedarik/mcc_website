@@ -1,0 +1,240 @@
+{
+  "name": "weekly-solo-rating-fixture-1",
+  "issue": 122,
+  "description": "Synthetic hand-calculated fixture for the Weekly Solo rating. Rules and contract: docs/rsd/weekly-solo-rating-rules-20261231-rsd.md. Hand derivation: docs/features/weekly-solo-rating-fixtures.md.",
+  "config": {
+    "version": 1,
+    "halfLifeContests": 10,
+    "passWindow": 20,
+    "maxExcusedInWindow": 5,
+    "provisionalMinAttended": 5,
+    "scoreBaseline": 8,
+    "minValidProblemsFullWeight": 6,
+    "minValidProblemsRated": 4,
+    "reducedWeightFactor": 0.5,
+    "importance": { "regular": 1, "long_mock": 1.5, "easy": 0.5 },
+    "doubleWeekOneEvent": true,
+    "timeZone": "Asia/Dhaka",
+    "weekStart": "saturday"
+  },
+  "tolerance": 0.00001,
+  "notes": ["inputRounds is deliberately out of order: C07 was imported late and U1 (unrated) and X1 (cancelled) are mixed in. The rated timeline orders contests by startsAt.", "A member with no result row for a contest did not submit. solvedProblems lists problems accepted in the official window from the member's own handle.", "Expected numbers are rounded to 6 decimals. Recomputing totals from the rounded weights stays within tolerance."],
+  "inputRounds": [
+    { "id": "C01", "title": "Weekly 01", "startsAt": "2027-01-09T09:00:00Z", "endsAt": "2027-01-09T11:30:00Z", "status": "rated", "kind": "easy", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C02", "title": "Weekly 02", "startsAt": "2027-01-16T09:00:00Z", "endsAt": "2027-01-16T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C03", "title": "Weekly 03", "startsAt": "2027-01-23T09:00:00Z", "endsAt": "2027-01-23T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C04", "title": "Weekly 04", "startsAt": "2027-01-30T09:00:00Z", "endsAt": "2027-01-30T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C05", "title": "Weekly 05", "startsAt": "2027-02-06T09:00:00Z", "endsAt": "2027-02-06T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "X1", "title": "Cancelled round", "startsAt": "2027-03-31T13:00:00Z", "endsAt": "2027-03-31T15:30:00Z", "status": "cancelled", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C06", "title": "Weekly 06", "startsAt": "2027-02-13T09:00:00Z", "endsAt": "2027-02-13T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C08", "title": "Weekly 08", "startsAt": "2027-02-27T09:00:00Z", "endsAt": "2027-02-27T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C09", "title": "Weekly 09", "startsAt": "2027-03-06T09:00:00Z", "endsAt": "2027-03-06T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C10", "title": "Weekly 10", "startsAt": "2027-03-13T09:00:00Z", "endsAt": "2027-03-13T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C11", "title": "Weekly 11", "startsAt": "2027-03-20T09:00:00Z", "endsAt": "2027-03-20T14:00:00Z", "status": "rated", "kind": "long_mock", "plannedProblems": 10, "removedProblems": [] },
+    { "id": "C12", "title": "Weekly 12", "startsAt": "2027-03-27T09:00:00Z", "endsAt": "2027-03-27T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C13", "title": "Weekly 13", "startsAt": "2027-04-03T09:00:00Z", "endsAt": "2027-04-03T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C14", "title": "Weekly 14", "startsAt": "2027-04-10T09:00:00Z", "endsAt": "2027-04-10T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C15", "title": "Weekly 15", "startsAt": "2027-04-17T09:00:00Z", "endsAt": "2027-04-17T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C16", "title": "Weekly 16", "startsAt": "2027-04-24T09:00:00Z", "endsAt": "2027-04-24T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C17", "title": "Weekly 17", "startsAt": "2027-05-01T09:00:00Z", "endsAt": "2027-05-01T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C18", "title": "Weekly 18", "startsAt": "2027-05-08T09:00:00Z", "endsAt": "2027-05-08T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C19", "title": "Weekly 19", "startsAt": "2027-05-15T09:00:00Z", "endsAt": "2027-05-15T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C20", "title": "Weekly 20", "startsAt": "2027-05-22T09:00:00Z", "endsAt": "2027-05-22T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C21", "title": "Weekly 21", "startsAt": "2027-05-29T09:00:00Z", "endsAt": "2027-05-29T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "C07", "title": "Weekly 07", "startsAt": "2027-02-20T09:00:00Z", "endsAt": "2027-02-20T11:30:00Z", "status": "rated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] },
+    { "id": "U1", "title": "Practice (unrated)", "startsAt": "2027-02-10T13:00:00Z", "endsAt": "2027-02-10T15:30:00Z", "status": "unrated", "kind": "regular", "plannedProblems": 8, "removedProblems": [] }
+  ],
+  "members": [
+    {
+      "id": "steady",
+      "displayName": "Steady",
+      "joinedAt": "2027-01-01T00:00:00+06:00",
+      "results": [
+        { "contestId": "C01", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C02", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C03", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C04", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C05", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C06", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C07", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C08", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C09", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C10", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C11", "submitted": true, "solvedProblems": ["A", "B", "C", "D", "E"] },
+        { "contestId": "C12", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C13", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C14", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C15", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C16", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C17", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C18", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C19", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C20", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C21", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] }
+      ],
+      "excuses": [],
+      "covers": "Chronology case: attends all 21 rated contests with a constant score of 4, so the rating must be exactly 4 whatever the weights."
+    },
+    {
+      "id": "ana",
+      "displayName": "Ana",
+      "joinedAt": "2027-05-10T00:00:00+06:00",
+      "results": [
+        { "contestId": "C18", "submitted": true, "solvedProblems": ["A", "B", "C", "D", "E", "F"] },
+        { "contestId": "C19", "submitted": true, "solvedProblems": ["A", "B", "C"] },
+        { "contestId": "C20", "submitted": true, "solvedProblems": [] },
+        { "contestId": "C21", "submitted": true, "solvedProblems": ["A", "B", "C", "D", "E"] }
+      ],
+      "excuses": [],
+      "covers": "Pre-join result (C18 is ignored) and an attended zero (C20: submitted, nothing accepted)."
+    },
+    {
+      "id": "bo",
+      "displayName": "Bo",
+      "joinedAt": "2027-05-10T00:00:00+06:00",
+      "results": [
+        { "contestId": "C19", "submitted": true, "solvedProblems": ["A", "B", "C", "D"] },
+        { "contestId": "C21", "submitted": true, "solvedProblems": ["A", "B", "C", "D", "E"] }
+      ],
+      "excuses": [],
+      "covers": "A pass: C20 is an isolated miss after attending C19, so it is free and left out of both sums."
+    },
+    {
+      "id": "cy",
+      "displayName": "Cy",
+      "joinedAt": "2027-05-10T00:00:00+06:00",
+      "results": [
+        { "contestId": "C20", "submitted": true, "solvedProblems": ["A", "B", "C", "D", "E", "F"] },
+        { "contestId": "C21", "submitted": true, "solvedProblems": ["A"] }
+      ],
+      "excuses": [],
+      "covers": "An unexcused zero: C19 is missed before any attendance, so no pass applies and it counts 0."
+    },
+    {
+      "id": "dee",
+      "displayName": "Dee",
+      "joinedAt": "2027-05-25T00:00:00+06:00",
+      "results": [],
+      "excuses": [
+        { "contestId": "C21", "decision": "approved" }
+      ],
+      "covers": "No history: the only contest after joining is excused, so nothing is counted and there is no rating or rank."
+    }
+  ],
+  "expectedTimeline": [
+    { "contestId": "C01", "position": 1, "age": 20, "ageWeight": 0.25, "importance": 0.5, "weight": 0.125 },
+    { "contestId": "C02", "position": 2, "age": 19, "ageWeight": 0.267943, "importance": 1, "weight": 0.267943 },
+    { "contestId": "C03", "position": 3, "age": 18, "ageWeight": 0.287175, "importance": 1, "weight": 0.287175 },
+    { "contestId": "C04", "position": 4, "age": 17, "ageWeight": 0.307786, "importance": 1, "weight": 0.307786 },
+    { "contestId": "C05", "position": 5, "age": 16, "ageWeight": 0.329877, "importance": 1, "weight": 0.329877 },
+    { "contestId": "C06", "position": 6, "age": 15, "ageWeight": 0.353553, "importance": 1, "weight": 0.353553 },
+    { "contestId": "C07", "position": 7, "age": 14, "ageWeight": 0.378929, "importance": 1, "weight": 0.378929 },
+    { "contestId": "C08", "position": 8, "age": 13, "ageWeight": 0.406126, "importance": 1, "weight": 0.406126 },
+    { "contestId": "C09", "position": 9, "age": 12, "ageWeight": 0.435275, "importance": 1, "weight": 0.435275 },
+    { "contestId": "C10", "position": 10, "age": 11, "ageWeight": 0.466516, "importance": 1, "weight": 0.466516 },
+    { "contestId": "C11", "position": 11, "age": 10, "ageWeight": 0.5, "importance": 1.5, "weight": 0.75 },
+    { "contestId": "C12", "position": 12, "age": 9, "ageWeight": 0.535887, "importance": 1, "weight": 0.535887 },
+    { "contestId": "C13", "position": 13, "age": 8, "ageWeight": 0.574349, "importance": 1, "weight": 0.574349 },
+    { "contestId": "C14", "position": 14, "age": 7, "ageWeight": 0.615572, "importance": 1, "weight": 0.615572 },
+    { "contestId": "C15", "position": 15, "age": 6, "ageWeight": 0.659754, "importance": 1, "weight": 0.659754 },
+    { "contestId": "C16", "position": 16, "age": 5, "ageWeight": 0.707107, "importance": 1, "weight": 0.707107 },
+    { "contestId": "C17", "position": 17, "age": 4, "ageWeight": 0.757858, "importance": 1, "weight": 0.757858 },
+    { "contestId": "C18", "position": 18, "age": 3, "ageWeight": 0.812252, "importance": 1, "weight": 0.812252 },
+    { "contestId": "C19", "position": 19, "age": 2, "ageWeight": 0.870551, "importance": 1, "weight": 0.870551 },
+    { "contestId": "C20", "position": 20, "age": 1, "ageWeight": 0.933033, "importance": 1, "weight": 0.933033 },
+    { "contestId": "C21", "position": 21, "age": 0, "ageWeight": 1, "importance": 1, "weight": 1 }
+  ],
+  "expectedMembers": [
+    {
+      "memberId": "steady",
+      "rank": 2,
+      "rating": 4,
+      "numerator": 46.298179,
+      "denominator": 11.574545,
+      "provisional": false,
+      "attendedCount": 21,
+      "countedCount": 21,
+      "rows": [
+        { "contestId": "C01", "status": "attended", "score": 4, "weight": 0.125, "counted": true },
+        { "contestId": "C02", "status": "attended", "score": 4, "weight": 0.267943, "counted": true },
+        { "contestId": "C03", "status": "attended", "score": 4, "weight": 0.287175, "counted": true },
+        { "contestId": "C04", "status": "attended", "score": 4, "weight": 0.307786, "counted": true },
+        { "contestId": "C05", "status": "attended", "score": 4, "weight": 0.329877, "counted": true },
+        { "contestId": "C06", "status": "attended", "score": 4, "weight": 0.353553, "counted": true },
+        { "contestId": "C07", "status": "attended", "score": 4, "weight": 0.378929, "counted": true },
+        { "contestId": "C08", "status": "attended", "score": 4, "weight": 0.406126, "counted": true },
+        { "contestId": "C09", "status": "attended", "score": 4, "weight": 0.435275, "counted": true },
+        { "contestId": "C10", "status": "attended", "score": 4, "weight": 0.466516, "counted": true },
+        { "contestId": "C11", "status": "attended", "score": 4, "weight": 0.75, "counted": true },
+        { "contestId": "C12", "status": "attended", "score": 4, "weight": 0.535887, "counted": true },
+        { "contestId": "C13", "status": "attended", "score": 4, "weight": 0.574349, "counted": true },
+        { "contestId": "C14", "status": "attended", "score": 4, "weight": 0.615572, "counted": true },
+        { "contestId": "C15", "status": "attended", "score": 4, "weight": 0.659754, "counted": true },
+        { "contestId": "C16", "status": "attended", "score": 4, "weight": 0.707107, "counted": true },
+        { "contestId": "C17", "status": "attended", "score": 4, "weight": 0.757858, "counted": true },
+        { "contestId": "C18", "status": "attended", "score": 4, "weight": 0.812252, "counted": true },
+        { "contestId": "C19", "status": "attended", "score": 4, "weight": 0.870551, "counted": true },
+        { "contestId": "C20", "status": "attended", "score": 4, "weight": 0.933033, "counted": true },
+        { "contestId": "C21", "status": "attended", "score": 4, "weight": 1, "counted": true }
+      ]
+    },
+    {
+      "memberId": "ana",
+      "rank": 3,
+      "rating": 2.714972,
+      "numerator": 7.611652,
+      "denominator": 2.803584,
+      "provisional": true,
+      "attendedCount": 3,
+      "countedCount": 3,
+      "rows": [
+        { "contestId": "C19", "status": "attended", "score": 3, "weight": 0.870551, "counted": true },
+        { "contestId": "C20", "status": "attended", "score": 0, "weight": 0.933033, "counted": true },
+        { "contestId": "C21", "status": "attended", "score": 5, "weight": 1, "counted": true }
+      ]
+    },
+    {
+      "memberId": "bo",
+      "rank": 1,
+      "rating": 4.534602,
+      "numerator": 8.482202,
+      "denominator": 1.870551,
+      "provisional": true,
+      "attendedCount": 2,
+      "countedCount": 2,
+      "rows": [
+        { "contestId": "C19", "status": "attended", "score": 4, "weight": 0.870551, "counted": true },
+        { "contestId": "C20", "status": "free", "score": null, "weight": 0.933033, "counted": false },
+        { "contestId": "C21", "status": "attended", "score": 5, "weight": 1, "counted": true }
+      ]
+    },
+    {
+      "memberId": "cy",
+      "rank": 4,
+      "rating": 2.353487,
+      "numerator": 6.598198,
+      "denominator": 2.803584,
+      "provisional": true,
+      "attendedCount": 2,
+      "countedCount": 3,
+      "rows": [
+        { "contestId": "C19", "status": "zero", "score": 0, "weight": 0.870551, "counted": true },
+        { "contestId": "C20", "status": "attended", "score": 6, "weight": 0.933033, "counted": true },
+        { "contestId": "C21", "status": "attended", "score": 1, "weight": 1, "counted": true }
+      ]
+    },
+    {
+      "memberId": "dee",
+      "rank": null,
+      "rating": null,
+      "numerator": 0,
+      "denominator": 0,
+      "provisional": true,
+      "attendedCount": 0,
+      "countedCount": 0,
+      "rows": [
+        { "contestId": "C21", "status": "excused", "score": null, "weight": 1, "counted": false }
+      ]
+    }
+  ]
+}

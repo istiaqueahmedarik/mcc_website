@@ -1,5 +1,13 @@
 # Project Index
 
+## 2026-12-31 - Weekly Solo hand-calculated rating fixture
+
+Issue #122 adds the shared answer key for the rating code (#124-#127).
+
+- Data: `server/tests/fixtures/weekly-solo-rating-fixtures.json` (synthetic inputs, expected timeline, statuses, sums, ratings and ranks, tolerance 0.00001).
+- Hand derivation: `docs/features/weekly-solo-rating-fixtures.md`. It has one chronology case (late import, unrated and cancelled rounds; ages 0/10/20 weigh 1/0.5/0.25) and one attendance case (attended zero, unexcused zero, pass, pre-join result, no history).
+- `node --test scripts/weekly-solo-rules-reference.test.mjs` recomputes every total from the fixture alone and runs the reference model on it (23 passed).
+
 ## 2026-12-31 - Weekly Solo shared rating contract (approved)
 
 Issue #121 completes the Weekly Solo RSD with Part C and records maintainer approval of its nine decisions.
