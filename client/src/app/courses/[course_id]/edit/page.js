@@ -4,7 +4,7 @@ import { getCourse } from '@/lib/action'
 import { Suspense } from 'react'
 
 const Page = async ({ params }) => {
-  const { course_id } = params
+  const { course_id } = await params
   const course = await getCourse(course_id)
   if (!Array.isArray(course) || course.length === 0) {
     return (
