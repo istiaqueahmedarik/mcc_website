@@ -1,8 +1,8 @@
 # Weekly Solo rating rules: scoring, contest order, attendance and free pass
 
-Issues #119 and #120, under epic #118. Date: 2026-12-31. Status: draft for maintainer approval.
+Issues #119, #120 and #121, under epic #118. Date: 2026-12-31. Status: **approved by the maintainer** (see "Maintainer approval"). Part C is the shared contract for implementation.
 
-This document only records rules. It adds no code, schema or UI. Once approved, it feeds the shared rating contract in #121 and the hand-calculated fixtures in #122. A reference check (`scripts/weekly-solo-rules-reference.mjs` and its test) recomputes every number below. It is a checking aid, not the implementation; #124–#127 own the real code.
+This document records rules and the contract. It adds no code, schema or UI; #123–#141 build them. Parts A and B came from #119 and #120. Part C (#121) adds the data model, outputs, configuration versions, snapshots, visibility, API examples, export scope and release scope. The hand-calculated fixtures follow in #122. A reference check (`scripts/weekly-solo-rules-reference.mjs` and its test) recomputes every number below. It is a checking aid, not the implementation; #124–#127 own the real code.
 
 ## Sources and labels
 
@@ -256,6 +256,337 @@ Ratings are always recalculated from the raw results; stored statuses are not ed
 
 ---
 
+## Part C: shared contract and release scope (#121)
+
+Part C turns the approved rules into the contract that #122–#141 build against. Table and endpoint names are examples. #123 writes the real migration (with rollback, RLS, grants and manual apply steps), and each later issue may refine names if the meaning stays the same.
+
+### C1. Sources, sections and research assumptions
+
+| Document | Sections used | Used for |
+|---|---|---|
+| `mcc_rating_small_pool_update.pdf` (8 December 2026; Section 5 added 31 December 2026) | §1–§4, §5, §6 | Contest-count decay, 10-contest half-life, small-pool results; the six edge-case rules, worked examples and website notes; the list of changes |
+| `mcc_rating_detailed_report.pdf` (28 November 2026; updated 8 and 31 December 2026) | §3.2, §6–§7, §9–§13, §14, §16 | Weighted average; miss cost and passes; score, weights and gaming; small-club update, rules and recommendation; team selection (not adopted, C11); data model |
+| `mcc_rating_study_guide.pdf` (December 2026) | Lessons 1–4, 8–9 (as cited in #118) | Solved-count score, 7-of-10 normalization, pass examples. Its 13-week basis is superseded. |
+| Contributor answers (31 December 2026) | — | Gaps the PDFs left (labelled "Proposed (contributor)") |
+
+Research assumptions, marked "guess" in the PDFs or not checked here:
+
+- **Simulation inputs:** luck as large as the skill differences, 6% random misses, 15% habitual skippers missing 35%, and three improvement scenarios. The accuracy figures (for example 89.3% for the top 6) were read as reported. The scripts `sim7.py`, `sim8.py` and `sim9_rolling_pass.py` were not rerun.
+- **Top-6 accuracy** measures the simulation only. It is not a selection rule.
+- **Policy guesses adopted as settings:** double weeks as one absence event (Rule 6) and at most 5 excused contests in 20. The research asks MCC to check Rules 1 and 3–6 against the first semester of real results.
+- **Team selection numbers** (75% attendance, 3 × (slots + 1), a 0.6/0.4 team score) are guesses and are not adopted (C11).
+- Formula outputs and worked examples **were** recomputed (see Verification).
+
+### C2. Final values of the candidate settings
+
+These are configuration version 1. Changing any of them needs a new version (C5).
+
+| Setting | Version 1 | Admin can change? | Note |
+|---|---|---|---|
+| `half_life_contests` | 10 | New version only; preview may try 8–13 | Decided in #118 |
+| `pass_window` | 20 | New version only | Rolling pass |
+| `max_excused_in_window` | 5 | New version only | Provisional trigger |
+| `provisional_min_attended` | 5 | New version only | Attended, not merely counted |
+| `score_baseline` | 8 | New version only | |
+| `min_valid_problems_full_weight` | 6 | New version only | Also the minimum planned size for a rated contest |
+| `min_valid_problems_rated` | 4 | New version only | Fewer valid problems means unrated |
+| `reduced_weight_factor` | 0.5 | New version only | |
+| Importance: regular / long mock / easy | 1.0 / 1.5 / 0.5 | New version only | Every weight above 0 and at most 2 |
+| `double_week_one_event` | on | New version only | |
+| Time zone, week start | Asia/Dhaka, Saturday | No | |
+| Fault and excuse windows | 48 hours | No | |
+| Display decimals | 2 | No | Ranking uses full precision |
+| Elo "form rating" | Not shown | — | Not in this release |
+| Selection eligibility, quotas, trials | — | — | Separate policy (C11) |
+
+### C3. Data model (example for #123)
+
+Raw inputs, configuration and computed outputs live in separate tables. Computed rows are never edited in place.
+
+```sql
+-- Configuration: immutable versions
+weekly_solo_rating_configs (
+  version int primary key,
+  half_life_contests numeric not null check (half_life_contests between 8 and 13),
+  pass_window int not null, max_excused_in_window int not null,
+  provisional_min_attended int not null, score_baseline int not null,
+  min_valid_problems_full_weight int not null, min_valid_problems_rated int not null,
+  reduced_weight_factor numeric not null,
+  importance_regular numeric not null, importance_long_mock numeric not null,
+  importance_easy numeric not null,            -- each > 0 and <= 2
+  double_week_one_event boolean not null,
+  season text not null, effective_from_contest_id uuid null,
+  note text not null, created_by uuid not null references users(id), created_at timestamptz not null
+)
+
+-- Roster
+weekly_solo_members (
+  id uuid primary key, user_id uuid not null unique references users(id),
+  joined_at timestamptz not null, left_at timestamptz null,
+  created_by uuid not null references users(id), created_at timestamptz not null
+)
+weekly_solo_handles (
+  member_id uuid references weekly_solo_members(id),
+  platform text check (platform in ('codeforces', 'vjudge', 'manual')),
+  handle text not null, linked_at timestamptz not null,
+  unique (platform, lower(handle))
+)
+
+-- Contests: rated or unrated is fixed before the start
+weekly_solo_contests (
+  id uuid primary key, title text not null,
+  platform text not null, external_contest_id text null,
+  starts_at timestamptz not null, ends_at timestamptz not null check (ends_at > starts_at),
+  status text not null check (status in ('rated', 'unrated', 'cancelled')),
+  kind text not null check (kind in ('regular', 'long_mock', 'easy')),
+  planned_problems int not null, removed_problems text[] not null default '{}',
+  status_reason text null, status_decided_at timestamptz null, status_decided_by uuid null,
+  results_imported_at timestamptz null,
+  check (status <> 'rated' or planned_problems >= 6),
+  check (status <> 'rated' or planned_problems - cardinality(removed_problems) >= 4),
+  exclude using gist (tstzrange(starts_at, ends_at, '[)') with &&) where (status = 'rated')
+)
+
+-- Raw results, one row per member who appears in the imported standings
+weekly_solo_imports (
+  id uuid primary key, contest_id uuid references weekly_solo_contests(id),
+  source text not null, source_ref text not null,   -- URL or file SHA-256
+  row_count int not null, unmatched_handles int not null,
+  imported_by uuid not null, imported_at timestamptz not null
+)
+weekly_solo_results (
+  contest_id uuid references weekly_solo_contests(id),
+  member_id uuid references weekly_solo_members(id),
+  import_id uuid references weekly_solo_imports(id),
+  submitted boolean not null,                       -- at least one submission in the window
+  solved_problems text[] not null default '{}',     -- accepted in the window, own handle
+  penalty_minutes int null,                         -- that contest's tie-break only
+  primary key (contest_id, member_id),
+  check (submitted or cardinality(solved_problems) = 0)
+)
+
+-- Private committee records
+weekly_solo_excuses (
+  member_id uuid, contest_id uuid,
+  reason text check (reason in ('mist_duty', 'illness', 'emergency',
+                                'judge_failure', 'venue_failure', 'long_leave')),
+  detail text null, evidence_ref text null, requested_at timestamptz not null,
+  decision text not null default 'pending' check (decision in ('pending', 'approved', 'rejected')),
+  decided_at timestamptz null, decided_by uuid null,
+  primary key (member_id, contest_id)
+)
+weekly_solo_integrity_cases (
+  member_id uuid, contest_id uuid,
+  opened_at timestamptz not null, opened_by uuid not null,
+  member_notified_at timestamptz null, member_response_at timestamptz null,
+  outcome text not null default 'open' check (outcome in ('open', 'cheated', 'cleared')),
+  decided_at timestamptz null, decided_by uuid null, private_notes text null,
+  primary key (member_id, contest_id),
+  check (outcome <> 'cheated' or member_notified_at is not null)
+)
+
+-- Computed outputs
+weekly_solo_snapshots (
+  id uuid primary key, kind text check (kind in ('live', 'selection')),
+  config_version int not null references weekly_solo_rating_configs(version),
+  as_of_contest_id uuid not null, computed_at timestamptz not null, input_hash text not null,
+  published_at timestamptz not null, published_by uuid not null,
+  supersedes_id uuid null references weekly_solo_snapshots(id), change_note text null
+)
+weekly_solo_snapshot_members (snapshot_id, member_id, rating double precision null, rank int null,
+  provisional boolean, provisional_reasons text[], attended_count int, counted_count int,
+  excused_in_window int, pass_available_from_position int null,
+  primary key (snapshot_id, member_id))
+weekly_solo_snapshot_contests (snapshot_id, member_id, contest_id, position int, age int,
+  age_weight double precision, importance numeric, weight double precision,
+  status text check (status in ('attended', 'zero', 'free', 'excused', 'cheated')),
+  solved int null, valid_problems int, score double precision null, share double precision,
+  primary key (snapshot_id, member_id, contest_id))
+weekly_solo_current (id smallint primary key check (id = 1), live_snapshot_id uuid not null)
+```
+
+Rules for the data model:
+
+- A contest is on the timeline when `status = 'rated'` and `results_imported_at` is set. Valid problems = `planned_problems − cardinality(removed_problems)`. Solved = solved problems not in `removed_problems`.
+- No result row means the member did not submit. Excuses count only when approved. An integrity case counts only when its outcome is `cheated`, which requires that the member was notified.
+- Access follows the global forms migrations: enable RLS on every table and revoke all access from `public`, `anon` and `authenticated`. The Hono server reads and writes through its own database role. Admin endpoints check the JWT and `users.admin`.
+- Selection snapshots are immutable: a trigger rejects any update or delete of a `selection` snapshot and its rows.
+
+### C4. Rating outputs
+
+For each member and counted or listed contest:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `contestId`, `position` | uuid, int | Position is 1-based on the rated timeline |
+| `age`, `ageWeight` | int, float | `ageWeight = 2 ** (-age / half_life_contests)` |
+| `importance`, `weight` | float | `weight = ageWeight × importance` |
+| `status` | `attended` \| `zero` \| `free` \| `excused` \| `cheated` | B2 |
+| `solved`, `validProblems` | int \| null, int | `solved` only when attended |
+| `score` | float \| null | 8 × solved ÷ valid; 0 for zero and cheated; null for free and excused |
+| `counted` | boolean | In both sums |
+| `share` | float | `weight ÷ Σ weight` over counted rows; 0 when not counted. Shares add up to 1. |
+
+For each member:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `rating` | float \| null | Full precision. Null when nothing is counted (C7). |
+| `ratingDisplay` | string \| null | 2 decimals |
+| `rank` | int \| null | Competition ranking on the unrounded rating (1, 2, 2, 4) |
+| `provisional`, `provisionalReasons` | boolean, string[] | `fewer_than_5_attended`, `over_5_excused_in_last_20` |
+| `attendedCount`, `countedCount`, `excusedInWindow` | int | |
+| `pass.available`, `pass.availableFromPosition` | boolean, int \| null | False while a free miss is standing. Free again 20 positions after the last free miss. |
+
+### C5. Configuration versions
+
+- Each version is an immutable row. Version 1 holds the C2 values.
+- One version is active for live snapshots in a season. A new version starts only before a season or from a named future contest (`effective_from_contest_id`), with a note shown on the leaderboard.
+- The admin preview can compute with any saved version, or with an unsaved draft inside the allowed ranges. A preview is never stored or published (#134).
+- Every snapshot records its `config_version`, so any published number can be reproduced.
+
+### C6. Snapshots, corrections and freeze
+
+- **Recompute** from the raw tables after any import, status or weight change, excuse decision, integrity outcome or roster change. The same inputs and configuration always give the same output; `input_hash` records this.
+- **Publish atomically:** write all rows of a new snapshot in one transaction and switch `weekly_solo_current` in the same transaction. Readers never see a half-written snapshot.
+- **Publishing is blocked** while a rated contest that started before the newest imported one still has no results (A2).
+- **Corrections** create a new snapshot with `supersedes_id` and a `change_note`, such as "R9: three broken problems removed, weight 0.5". Old snapshots are kept as history. The public leaderboard shows the latest note.
+- **Selection day:** an admin publishes a `selection` snapshot. Publishing it is blocked while any excuse for an earlier contest is still pending (B5). Open integrity cases do not block it. The snapshot can never change.
+- **After selection:** if a member is later found to have cheated in a contest before the selection snapshot, an amendment is recorded against that snapshot (snapshot, member, contest, decision time). Reopening a team is then a selection-policy action (C11). The snapshot itself stays unchanged.
+
+### C7. No history, new members and provisional ratings
+
+- **Nothing counted yet** (the denominator is 0, for example a new member, or only free or excused contests): the rating is null and shown as "No rating yet", with no rank. Such members are listed after the ranked members.
+- **Provisional:** ranked, shown with a "Provisional" tag and the reason, and flagged in the export. The committee reviews provisional ratings before any selection (B7).
+- **Joined after the snapshot's last contest:** not in that snapshot.
+- **Left the club:** removed from the public leaderboard and public history. Admins keep the full record.
+
+### C8. Who can see what
+
+Public pages show only the fields listed here. Everything else is private by default. Raw source payloads are never exposed.
+
+| Field | Public (no login) | The member (own record, later release) | Admin |
+|---|---|---|---|
+| Display name (`users.full_name`), batch, member id | Yes | Yes | Yes |
+| Rank, `ratingDisplay`, provisional tag | Yes | Yes | Yes |
+| Full-precision rating | No | No | Yes |
+| Attended and counted counts, last contest date | Yes | Yes | Yes |
+| Per contest: title, date, score, weight, share | Yes | Yes | Yes |
+| Per contest: public status `scored` \| `zero` \| `not_counted` | Yes | Yes | Yes |
+| Exact status (free, excused, cheated), pass state, provisional reasons | No | Yes | Yes |
+| Excuse reason, evidence, decision | No | Own only | Yes |
+| Integrity cases and notes | No | Own outcome only | Yes |
+| Email, phone, MIST ID, judge handles | No | No | Yes |
+
+On public pages, free and excused contests both appear as `not_counted`, and a cheated contest appears as `zero`. This way the public never learns about an illness, an excuse or an integrity case.
+
+### C9. API examples
+
+Hono routes mount at `/weekly-solo`. The Next.js pages call them through server actions, as the other features do.
+
+| Method and path | Who | Purpose | Issue |
+|---|---|---|---|
+| `GET /weekly-solo/leaderboard` | Public | Current live snapshot | #135, #139 |
+| `GET /weekly-solo/members/:memberId/history` | Public | One member's contests in the current snapshot | #135, #140 |
+| `POST /weekly-solo/admin/preview` | Admin | Compute with a version or draft config, without saving | #134, #138 |
+| `POST /weekly-solo/admin/snapshots` | Admin | Publish a `live` or `selection` snapshot | #131, #133 |
+| `GET /weekly-solo/admin/snapshots/:id/export.csv` | Admin | Ranked export (C10) | #136 |
+| Roster, contest, import, excuse and integrity endpoints | Admin | Shapes are set in those issues | #128–#133 |
+| `GET /weekly-solo/me` | The member | Own exact statuses and pass state | Later release |
+
+**Sample admin preview.** This is the A9 timeline as of R10, configuration version 1. The real response uses full precision; the values here are rounded for this document.
+
+```json
+{
+  "preview": true,
+  "configVersion": 1,
+  "asOf": { "contestId": "c-r10", "title": "R10", "startsAt": "2027-04-03T15:00:00+06:00", "position": 8 },
+  "publishBlockedBy": [],
+  "members": [
+    { "memberId": "m-p1", "displayName": "P1", "rank": 1, "rating": 5.4270, "ratingDisplay": "5.43", "provisional": false, "provisionalReasons": [], "attendedCount": 8, "countedCount": 8, "excusedInWindow": 0, "pass": { "available": true, "availableFromPosition": null } },
+    { "memberId": "m-p4", "displayName": "P4", "rank": 2, "rating": 5.0245, "ratingDisplay": "5.02", "provisional": false, "provisionalReasons": [], "attendedCount": 5, "countedCount": 7, "excusedInWindow": 0, "pass": { "available": false, "availableFromPosition": 27 } },
+    { "memberId": "m-p6", "displayName": "P6", "rank": 3, "rating": 3.7053, "ratingDisplay": "3.71", "provisional": false, "provisionalReasons": [], "attendedCount": 5, "countedCount": 7, "excusedInWindow": 1, "pass": { "available": true, "availableFromPosition": null } },
+    { "memberId": "m-p3", "displayName": "P3", "rank": 4, "rating": 3.4684, "ratingDisplay": "3.47", "provisional": false, "provisionalReasons": [], "attendedCount": 6, "countedCount": 6, "excusedInWindow": 0, "pass": { "available": false, "availableFromPosition": 25 } },
+    { "memberId": "m-p2", "displayName": "P2", "rank": 5, "rating": 3.4207, "ratingDisplay": "3.42", "provisional": false, "provisionalReasons": [], "attendedCount": 6, "countedCount": 7, "excusedInWindow": 0, "pass": { "available": false, "availableFromPosition": 22 } },
+    { "memberId": "m-p5", "displayName": "P5", "rank": 6, "rating": 1.4237, "ratingDisplay": "1.42", "provisional": true, "provisionalReasons": ["fewer_than_5_attended"], "attendedCount": 3, "countedCount": 4, "excusedInWindow": 1, "pass": { "available": true, "availableFromPosition": null } }
+  ],
+  "details": {
+    "m-p4": [
+      { "contestId": "c-r1", "position": 1, "age": 7, "ageWeight": 0.6156, "importance": 1, "weight": 0.6156, "status": "attended", "solved": 6, "validProblems": 8, "score": 6.00, "counted": true, "share": 0.1118 },
+      { "contestId": "c-r2", "position": 2, "age": 6, "ageWeight": 0.6598, "importance": 1, "weight": 0.6598, "status": "zero", "solved": null, "validProblems": 8, "score": 0, "counted": true, "share": 0.1199 },
+      { "contestId": "c-r3", "position": 3, "age": 5, "ageWeight": 0.7071, "importance": 0.5, "weight": 0.3536, "status": "zero", "solved": null, "validProblems": 8, "score": 0, "counted": true, "share": 0.0642 },
+      { "contestId": "c-r5", "position": 4, "age": 4, "ageWeight": 0.7579, "importance": 1, "weight": 0.7579, "status": "attended", "solved": 6, "validProblems": 8, "score": 6.00, "counted": true, "share": 0.1377 },
+      { "contestId": "c-r6", "position": 5, "age": 3, "ageWeight": 0.8123, "importance": 1, "weight": 0.8123, "status": "attended", "solved": 5, "validProblems": 8, "score": 5.00, "counted": true, "share": 0.1476 },
+      { "contestId": "c-r8", "position": 6, "age": 2, "ageWeight": 0.8706, "importance": 1.5, "weight": 1.3058, "status": "attended", "solved": 8, "validProblems": 10, "score": 6.40, "counted": true, "share": 0.2372 },
+      { "contestId": "c-r9", "position": 7, "age": 1, "ageWeight": 0.9330, "importance": 0.5, "weight": 0.4665, "status": "free", "solved": null, "validProblems": 5, "score": null, "counted": false, "share": 0 },
+      { "contestId": "c-r10", "position": 8, "age": 0, "ageWeight": 1, "importance": 1, "weight": 1, "status": "attended", "solved": 7, "validProblems": 8, "score": 7.00, "counted": true, "share": 0.1817 }
+    ]
+  }
+}
+```
+
+**Sample public history** for P4 from the same data, after publishing. Only allowlisted fields appear: R9 (free) shows as `not_counted`, and there is no pass state or exact status.
+
+```json
+{
+  "member": { "memberId": "m-p4", "displayName": "P4", "batch": "Batch-2026" },
+  "rank": 2,
+  "ratingDisplay": "5.02",
+  "provisional": false,
+  "attendedCount": 5,
+  "countedCount": 7,
+  "snapshot": { "id": "s-0001", "asOfContest": { "title": "R10", "startsAt": "2027-04-03T15:00:00+06:00" }, "publishedAt": "2027-04-04T12:00:00+06:00", "configVersion": 1, "changeNote": null },
+  "contests": [
+    { "contestId": "c-r1", "title": "R1", "startsAt": "2027-01-09T15:00:00+06:00", "publicStatus": "scored", "score": "6.00", "weight": "0.6156", "share": "0.1118" },
+    { "contestId": "c-r2", "title": "R2", "startsAt": "2027-01-16T15:00:00+06:00", "publicStatus": "zero", "score": "0.00", "weight": "0.6598", "share": "0.1199" },
+    { "contestId": "c-r3", "title": "R3", "startsAt": "2027-01-23T15:00:00+06:00", "publicStatus": "zero", "score": "0.00", "weight": "0.3536", "share": "0.0642" },
+    { "contestId": "c-r5", "title": "R5", "startsAt": "2027-03-06T15:00:00+06:00", "publicStatus": "scored", "score": "6.00", "weight": "0.7579", "share": "0.1377" },
+    { "contestId": "c-r6", "title": "R6", "startsAt": "2027-03-10T19:00:00+06:00", "publicStatus": "scored", "score": "5.00", "weight": "0.8123", "share": "0.1476" },
+    { "contestId": "c-r8", "title": "R8", "startsAt": "2027-03-20T10:00:00+06:00", "publicStatus": "scored", "score": "6.40", "weight": "1.3058", "share": "0.2372" },
+    { "contestId": "c-r9", "title": "R9", "startsAt": "2027-03-27T15:00:00+06:00", "publicStatus": "not_counted", "score": null, "weight": "0.4665", "share": "0.0000" },
+    { "contestId": "c-r10", "title": "R10", "startsAt": "2027-04-03T15:00:00+06:00", "publicStatus": "scored", "score": "7.00", "weight": "1.0000", "share": "0.1817" }
+  ]
+}
+```
+
+### C10. Ranked export scope (#136)
+
+- Admin only. It exports a **published** snapshot (live or selection), never a preview.
+- One row per member in the snapshot: ranked members first, then members with no rating yet.
+- Columns: `rank`, `member_id`, `full_name`, `mist_id`, `batch`, `rating` (full precision), `rating_display`, `provisional`, `provisional_reasons`, `attended_count`, `counted_count`, `excused_in_window`, `pass_available_from_position`, `snapshot_id`, `snapshot_kind`, `config_version`, `as_of_contest`, `published_at`.
+- Not exported: email, phone, judge handles, excuse details, integrity notes, per-contest rows.
+- Any cell that starts with `=`, `+`, `-` or `@` is prefixed with `'`, so spreadsheet apps don't run it as a formula.
+
+### C11. Team selection is a separate policy
+
+The rating delivers a ranked, published selection snapshot. It does not decide who goes to IUPC or ICPC.
+
+The research proposed the following, all marked as guesses, and none of it is adopted here:
+- eligibility (at least 75% of rated contests attended, at least 5 counted)
+- a shortlist of 3 × (slots + 1)
+- team trials
+- a team score of 0.6 × average rating plus 0.4 × trial result
+- 48-hour appeals
+- team tie-breaks
+
+A separate policy, approved by the committee, must set these before the first selection. This contract fixes only three things that policy will use: the selection snapshot (C6), the export (C10) and amendments after cheating (C6).
+
+### C12. Release scope
+
+| In this release (#122–#141) | Later or not planned |
+|---|---|
+| Roster with join dates and linked handles | Member self view (`/weekly-solo/me`) |
+| Contests with status, kind and removed problems | Members requesting excuses themselves (admins enter them for now) |
+| Manual, Codeforces and VJudge imports | Notifications |
+| Admin-entered excuses and integrity outcomes | Automatic plagiarism detection |
+| Rating engine (A, B), configuration versions, admin preview | Elo "form rating" |
+| Live and selection snapshots, corrections with notes | Team selection workflow (C11) |
+| Public leaderboard and per-contest history (C8 public fields) | |
+| Admin CSV export | |
+| Loopback release rehearsal (#141) | |
+
+---
+
 ## Changes from the #118 text
 
 1. **Free pass.** #118 has one isolated miss per fixed 20-contest block. This RSD proposes the rolling window (B3), which stops misses at 19 and 22 from both being free. The research reports the same accuracy within 0.2 points (not reproduced here).
@@ -263,7 +594,11 @@ Ratings are always recalculated from the raw results; stored statuses are not ed
 3. **Provisional.** #118 says five counted contests. This RSD proposes five attended contests, plus the excused-count trigger (B7).
 4. **New proposals:** the time zone and week, overlapping rounds, broken problems, cheating, late excuses and selection day.
 
-## Decisions for maintainer approval
+## Maintainer approval
+
+On 2026-12-31, after PR #144 merged, maintainer @istiaqueahmedarik approved the nine decisions below and assigned #121 to the contributor. Approval of the PR that adds Part C confirms this record. From this point on, every rule labelled "Proposed" above is adopted; the labels stay only to show where each rule came from.
+
+## Approved decisions
 
 1. Rolling free pass instead of fixed 20-contest blocks (B3).
 2. Normalize every rated contest to 8 problems, with at least 6 valid problems planned (A5).
@@ -275,19 +610,23 @@ Ratings are always recalculated from the raw results; stored statuses are not ed
 8. Late excuses and the selection-day freeze (B5, B10).
 9. Importance weights 1.0 / 1.5 / 0.5 with a cap of 2, and settings frozen per season (A4, A8).
 
-## Out of scope
+## Out of scope for the rules
 
-Schema, APIs, imports and screens (#123–#141). Team selection eligibility, quotas, trials and appeals. An Elo "form rating". Which platform hosts the rounds.
+Team selection eligibility, quotas, trials and appeals (see C10). An Elo "form rating". Which platform hosts the rounds.
 
 ## Verification
 
-- `node --test scripts/weekly-solo-rules-reference.test.mjs`: 18 passed, 0 failed.
-- It checks: decay weights, normalization, broken-problem weights, the Saturday-to-Friday week in Bangladesh time, timeline filtering and ordering, rejection of overlapping rounds, every status and rating in A9, the history revisions for P4 and P6, every case in B8, the 11 worked examples from the research, and the research's cost figures.
+- `node --test scripts/weekly-solo-rules-reference.test.mjs`: 19 passed, 0 failed.
+- It checks: decay weights, normalization, broken-problem weights, the Saturday-to-Friday week in Bangladesh time, timeline filtering and ordering, rejection of overlapping rounds, every status and rating in A9, the history revisions for P4 and P6, every case in B8, the 11 worked examples from the research, and the research's cost figures. For Part C it also checks the pass state and share values in the C9 samples.
 - The cost figures reproduce for a steady 5-solve member over 40 contests: misses 20 and 21 give 4.82 (16.9% lost right after 21); 19 free and 22 give 4.90; misses 39 and 40 give 4.31.
 - The research simulations (accuracy percentages) were not rerun.
 
 ## Handoff
 
-- #121 records the approved choices from the list above as the shared contract.
-- #122 can copy the A9 timeline as its first hand-calculated fixture.
-- #126 should match B3, B4 and B8, including recomputing earlier statuses.
+- #122: done. The hand-calculated fixture is `server/tests/fixtures/weekly-solo-rating-fixtures.json`, with its derivation in `docs/features/weekly-solo-rating-fixtures.md`. The A9 timeline and C9 samples remain extra checks.
+- #123: build the migration from C3, with RLS, grants, rollback and manual apply steps.
+- #124–#127: produce the C4 outputs and match A, B3, B4 and B8, including recomputing earlier statuses.
+- #131 and #133: snapshots, publishing and corrections as in C6.
+- #134 and #138: configuration versions and preview as in C2 and C5.
+- #135, #139 and #140: public fields only from the C8 allowlist.
+- #136: export scope as in C10.

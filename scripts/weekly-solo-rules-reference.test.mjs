@@ -1,6 +1,7 @@
 // Checks every worked number in docs/rsd/weekly-solo-rating-rules-20261231-rsd.md.
 // Run: node --test scripts/weekly-solo-rules-reference.test.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -281,3 +282,100 @@ function resultsWithMisses(pattern) {
   for (const contest of W40) if (pattern[contest.id] !== 'M') results[contest.id] = A(5);
   return results;
 }
+
+// ------------------------------------------------- #121 contract sample values
+test('contract outputs: pass state and share of rating', () => {
+  const passFrom = (name) => {
+    const { passAvailableFrom } = computeRating(TIMELINE, MEMBERS[name]);
+    return passAvailableFrom === null ? null : passAvailableFrom + 1; // 1-based position
+  };
+  assert.deepEqual(['P1', 'P2', 'P3', 'P4', 'P5', 'P6'].map(passFrom), [null, 22, 25, 27, null, null]);
+  const p4 = computeRating(TIMELINE, MEMBERS.P4).rows;
+  assert.deepEqual(
+    p4.map((row) => row.share.toFixed(4)),
+    ['0.1118', '0.1199', '0.0642', '0.1377', '0.1476', '0.2372', '0.0000', '0.1817'],
+  );
+  near(p4.reduce((sum, row) => sum + row.share, 0), 1);
+  assert.equal(computeRating(TIMELINE, MEMBERS.P5).excusedRecent, 1);
+});
+
+// ------------------------------------------------- #122 hand-calculated fixture
+const FIXTURE = JSON.parse(
+  readFileSync(new URL('../server/tests/fixtures/weekly-solo-rating-fixtures.json', import.meta.url), 'utf8'),
+);
+const within = (actual, expected, tolerance, label) =>
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} vs ${expected}`);
+
+test('fixture: ages 0, 10 and 20 weigh exactly 1, 0.5 and 0.25', () => {
+  const byAge = Object.fromEntries(FIXTURE.expectedTimeline.map((row) => [row.age, row]));
+  assert.deepEqual([byAge[0].ageWeight, byAge[10].ageWeight, byAge[20].ageWeight], [1, 0.5, 0.25]);
+  assert.deepEqual([byAge[10].weight, byAge[20].weight], [0.75, 0.125]); // long mock and easy round
+});
+
+test('fixture: a reviewer can recompute every total from the fixture alone', () => {
+  for (const member of FIXTURE.expectedMembers) {
+    const counted = member.rows.filter((row) => row.counted);
+    const numerator = counted.reduce((sum, row) => sum + row.weight * row.score, 0);
+    const denominator = counted.reduce((sum, row) => sum + row.weight, 0);
+    within(numerator, member.numerator, FIXTURE.tolerance, `${member.memberId} numerator`);
+    within(denominator, member.denominator, FIXTURE.tolerance, `${member.memberId} denominator`);
+    if (member.rating === null) assert.equal(denominator, 0);
+    else within(numerator / denominator, member.rating, FIXTURE.tolerance, `${member.memberId} rating`);
+  }
+});
+
+test('fixture: the reference model reproduces the expected values', () => {
+  const importance = FIXTURE.config.importance;
+  const timeline = buildTimeline(
+    FIXTURE.inputRounds.map((round) => ({
+      id: round.id,
+      start: round.startsAt,
+      end: round.endsAt,
+      status: round.status,
+      baseImportance: importance[round.kind],
+      problems: round.plannedProblems,
+      validProblems: round.plannedProblems - round.removedProblems.length,
+    })),
+  );
+  assert.deepEqual(
+    timeline.map((contest) => contest.id),
+    FIXTURE.expectedTimeline.map((row) => row.contestId),
+  );
+  for (const member of FIXTURE.members) {
+    const results = {};
+    for (const result of member.results) {
+      if (result.submitted) results[result.contestId] = { attended: true, solved: result.solvedProblems.length };
+    }
+    for (const excuse of member.excuses) {
+      if (excuse.decision === 'approved') results[excuse.contestId] = { excused: true };
+    }
+    const actual = computeRating(timeline, { joinedAt: member.joinedAt, results });
+    const expected = FIXTURE.expectedMembers.find((row) => row.memberId === member.id);
+    assert.deepEqual(
+      actual.rows.map((row) => [row.contest.id, row.status]),
+      expected.rows.map((row) => [row.contestId, row.status]),
+      member.id,
+    );
+    within(actual.numerator, expected.numerator, 1e-6, `${member.id} numerator`);
+    within(actual.denominator, expected.denominator, 1e-6, `${member.id} denominator`);
+    if (expected.rating === null) assert.equal(actual.rating, null);
+    else within(actual.rating, expected.rating, 1e-6, `${member.id} rating`);
+    assert.equal(actual.provisional, expected.provisional, `${member.id} provisional`);
+    assert.equal(actual.attendedCount, expected.attendedCount, `${member.id} attended`);
+  }
+});
+
+test('fixture: covers every case the issue asks for', () => {
+  const rows = Object.fromEntries(FIXTURE.expectedMembers.map((member) => [member.memberId, member]));
+  const status = (memberId, contestId) => rows[memberId].rows.find((row) => row.contestId === contestId);
+  assert.equal(status('ana', 'C18'), undefined); // pre-join result ignored
+  assert.deepEqual([status('ana', 'C20').status, status('ana', 'C20').score], ['attended', 0]); // attended zero
+  assert.deepEqual([status('cy', 'C19').status, status('cy', 'C19').score], ['zero', 0]); // unexcused zero
+  assert.equal(status('bo', 'C20').status, 'free'); // pass
+  assert.deepEqual([rows.dee.rating, rows.dee.rank, rows.dee.countedCount], [null, null, 0]); // no history
+  assert.equal(rows.steady.rating, 4); // chronology case: constant score
+  assert.deepEqual(
+    ['bo', 'steady', 'ana', 'cy'].map((id) => rows[id].rank),
+    [1, 2, 3, 4],
+  );
+});

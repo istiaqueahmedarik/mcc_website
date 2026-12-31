@@ -148,7 +148,14 @@ export function computeRating(timeline, member, cfg = DEFAULT_CONFIG, asOfPositi
     numerator += row.weight * row.score;
     denominator += row.weight;
   }
+  for (const row of rows) row.share = row.counted ? row.weight / denominator : 0;
   const attendedCount = rows.filter((row) => row.status === 'attended').length;
+  // The pass is free again 20 positions after the last standing free miss.
+  const lastFree = rows.filter((row) => row.status === 'free').at(-1);
+  const passAvailableFrom =
+    lastFree && lastFree.contest.position + cfg.passWindow > latest
+      ? lastFree.contest.position + cfg.passWindow
+      : null;
   const excusedRecent = rows.filter(
     (row) => row.status === 'excused' && row.contest.position > latest - cfg.passWindow,
   ).length;
@@ -160,6 +167,8 @@ export function computeRating(timeline, member, cfg = DEFAULT_CONFIG, asOfPositi
     rating: denominator > 0 ? numerator / denominator : null,
     attendedCount,
     excusedRecent,
+    // 0-based timeline position from which a new miss can be free; null = available now.
+    passAvailableFrom,
     provisional:
       attendedCount < cfg.provisionalMinAttended || excusedRecent > cfg.maxExcusedInWindow,
   };

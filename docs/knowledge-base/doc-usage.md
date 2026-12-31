@@ -562,3 +562,15 @@ Issue #112 used AGENTS.md, CONTRIBUTING.md, the BAPS compatibility review as the
 Source: `docs/rsd/weekly-solo-rating-rules-20261231-rsd.md`.
 
 Issues #118, #119 and #120, AGENTS.md, CONTRIBUTING.md and existing RSD formats were used. Rule content comes from `mcc_rating_small_pool_update.pdf` (8 December 2026, Section 5 added 31 December 2026), `mcc_rating_detailed_report.pdf` (28 November 2026, updated 31 December 2026) and contributor answers to the gaps they left. The research simulations were not rerun; formula outputs and worked examples were recomputed with `node --test scripts/weekly-solo-rules-reference.test.mjs` (18 passed).
+
+## 2026-12-31 - Weekly Solo shared rating contract
+
+Source: `docs/rsd/weekly-solo-rating-rules-20261231-rsd.md` (Part C).
+
+Issues #118 and #121, AGENTS.md security and migration rules, the global forms migrations (RLS and revoke pattern), `server/tests/fixtures/global-forms-baseline.sql` (`users` columns) and the seat-plan admin route (Hono JWT plus admin check) were used. Source PDF sections are listed in C1. Maintainer approval was given to the contributor on 2026-12-31 and is recorded in the RSD. Sample payload numbers were recomputed with `node --test scripts/weekly-solo-rules-reference.test.mjs` (19 passed).
+
+## 2026-12-31 - Weekly Solo hand-calculated rating fixture
+
+Source: `docs/features/weekly-solo-rating-fixtures.md`.
+
+Issue #122 and Part C of `docs/rsd/weekly-solo-rating-rules-20261231-rsd.md` (field names, configuration version 1) were used. Weights were derived by hand, including the geometric-series denominator, and checked with `node --test scripts/weekly-solo-rules-reference.test.mjs` (23 passed).
