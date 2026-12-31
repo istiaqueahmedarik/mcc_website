@@ -1,5 +1,9 @@
 # Quality Rules
 
+## 2026-12-02 - Verify pending values at review time
+
+Review mutations should compare the values shown to the reviewer with the current request while holding its database lock. Exercise both a changed request and concurrent decisions in integration tests. For in-place dashboard updates, observe document navigation and queue fetches when a decision completes, and verify focus after the edited row leaves the list.
+
 ## 2026-11-19 - Verify signup through the proxy size limit
 
 Test multipart signup through a reverse proxy with the deployed body cap. With a deliberately invalid field that prevents writes, verify that a request near the chosen upload budget reaches application validation and a larger request reproduces the proxy rejection. For success and approval, use real route handlers and disposable database state.

@@ -2,18 +2,23 @@ import nodemailer from 'nodemailer';
 
 const transporter = nodemailer.createTransport({
   host: 'smtp.gmail.com',
-  // port: 465,  
-  // secure: true,   
+  connectionTimeout: 10_000,
+  greetingTimeout: 10_000,
+  socketTimeout: 30_000,
   auth: {
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_PASS,
   },
 });
 
+export function isEmailConfigured() {
+  return Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
+}
 
 export async function sendEmail(to: string, subject: string, text: string, html?: string) {
+  if (!isEmailConfigured()) return false;
   try {
-    const info = await transporter.sendMail({
+    const { accepted } = await transporter.sendMail({
       from: process.env.EMAIL_USER,
       to,
       subject,
@@ -21,9 +26,11 @@ export async function sendEmail(to: string, subject: string, text: string, html?
       html
     });
 
-    console.log('Email sent:', info.messageId);
+    return accepted.length > 0;
   } catch (error) {
-    console.error('Error sending email:', error);
+    const code = (error as { code?: string }).code;
+    console.error('Email delivery failed', code || 'SMTP_ERROR');
+    return false;
   }
 }
 

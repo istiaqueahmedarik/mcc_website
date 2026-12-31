@@ -4,16 +4,16 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { post_with_token } from '@/lib/action'
+import { post_uncached_with_token } from '@/lib/action'
 import { AlertCircle, CheckCircle, Clock, Code, ExternalLink, Trophy, User } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-export default function MyDashboardClient({ token, user }) {
+export default function MyDashboardClient({ user }) {
   const [cfId, setCfId] = useState(user?.cf_id || '')
   const [vjudgeId, setVjudgeId] = useState(user?.vjudge_id || '')
-  const [cfStatus, setCfStatus] = useState(user?.cf_verified || false)
-  const [vjudgeStatus, setVjudgeStatus] = useState(user?.vjudge_verified || false)
+  const [cfStatus, setCfStatus] = useState(user?.cf_verified ? true : user?.cf_id ? 'pending' : false)
+  const [vjudgeStatus, setVjudgeStatus] = useState(user?.vjudge_verified ? true : user?.vjudge_id ? 'pending' : false)
   const [loading, setLoading] = useState({ cf: false, vjudge: false })
 
   const handleCfSubmit = async () => {
@@ -24,13 +24,12 @@ export default function MyDashboardClient({ token, user }) {
 
     setLoading(prev => ({ ...prev, cf: true }))
     try {
-      const response = await post_with_token('user/cf/submit', { cf_id: cfId.trim() })
-      if (response.error) {
-        toast.error(response.error)
+      const response = await post_uncached_with_token('user/cf/set', { cf_id: cfId.trim() })
+      if (!response?.result) {
+        toast.error(response?.error || 'Failed to submit Codeforces ID')
       } else {
         toast.success('Codeforces ID submitted for verification')
-        // Refresh user data or set pending status
-        setCfStatus('pending')
+        setCfStatus(response.result.cf_verified && !response.pending_handle ? true : 'pending')
       }
     } catch (error) {
       toast.error('Failed to submit Codeforces ID')
@@ -46,13 +45,12 @@ export default function MyDashboardClient({ token, user }) {
 
     setLoading(prev => ({ ...prev, vjudge: true }))
     try {
-      const response = await post_with_token('user/vjudge/submit', { vjudge_id: vjudgeId.trim() })
-      if (response.error) {
-        toast.error(response.error)
+      const response = await post_uncached_with_token('user/vjudge/set', { vjudge_id: vjudgeId.trim() })
+      if (!response?.result) {
+        toast.error(response?.error || 'Failed to submit VJudge ID')
       } else {
         toast.success('VJudge ID submitted for verification')
-        // Refresh user data or set pending status
-        setVjudgeStatus('pending')
+        setVjudgeStatus(response.result.vjudge_verified && !response.pending_handle ? true : 'pending')
       }
     } catch (error) {
       toast.error('Failed to submit VJudge ID')

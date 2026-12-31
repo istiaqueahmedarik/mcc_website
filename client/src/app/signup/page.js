@@ -15,6 +15,8 @@ import { Label } from "@/components/ui/label";
 import { signUp } from "@/lib/action";
 import { prepareSignupImages } from "@/lib/prepare-signup-images";
 import {
+  signupJudgeFields,
+  validateSignupHandles,
   validateSignupImage,
   validateSignupImages,
 } from "@/lib/signup-validation.mjs";
@@ -53,19 +55,30 @@ export default function Page() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agree, setAgree] = useState(false);
   const [idError, setIdError] = useState("");
+  const [handleErrors, setHandleErrors] = useState({});
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (pending || !agree) return;
 
-    const formData = new FormData(event.currentTarget);
-    const imageError = validateSignupImages(Object.fromEntries(formData));
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const values = Object.fromEntries(formData);
+    const { errors } = validateSignupHandles(values);
+    const invalidHandle = Object.keys(errors)[0];
+    setHandleErrors(errors);
+    setMessage("");
+    if (invalidHandle) {
+      form.elements.namedItem(invalidHandle)?.focus();
+      return;
+    }
+
+    const imageError = validateSignupImages(values);
     if (imageError) {
       setMessage(imageError);
       return;
     }
 
-    setMessage("");
     setPending(true);
     try {
       const preparationError = await prepareSignupImages(formData);
@@ -79,7 +92,12 @@ export default function Page() {
         router.push("/signup/pending");
         return;
       }
-      setMessage(result?.message || submissionError);
+      if (Object.hasOwn(signupJudgeFields, result?.field)) {
+        setHandleErrors({ [result.field]: result.message });
+        form.elements.namedItem(result.field)?.focus();
+      } else {
+        setMessage(result?.message || submissionError);
+      }
     } catch {
       setMessage(submissionError);
     }
@@ -275,6 +293,29 @@ export default function Page() {
                       />
                     </motion.div>
                   </div>
+
+                  <fieldset className="min-w-0 space-y-3">
+                    <legend className="text-sm font-semibold">Competitive programming profiles</legend>
+                    <p id="signup-handles-help" className="text-sm text-muted-foreground">
+                      Use handles from accounts you own. An admin will review both profiles with your signup.
+                    </p>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {Object.entries(signupJudgeFields).map(([field, label]) => (
+                        <div key={field} className="min-w-0 space-y-2">
+                          <Label htmlFor={field}>{label}</Label>
+                          <Input id={field} name={field} type="text" required maxLength={64}
+                            autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                            className="min-h-11 scroll-mt-28"
+                            aria-invalid={Boolean(handleErrors[field]) || undefined}
+                            aria-describedby={handleErrors[field] ? `signup-handles-help ${field}-error` : "signup-handles-help"}
+                            onChange={() => setHandleErrors((previous) => ({ ...previous, [field]: undefined }))} />
+                          {handleErrors[field] && (
+                            <p id={`${field}-error`} className="text-sm text-red-700 dark:text-red-300" role="alert">{handleErrors[field]}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </fieldset>
 
                   <motion.div variants={itemVariants} className="space-y-2">
                     <Label htmlFor="password" className="text-sm font-medium">
