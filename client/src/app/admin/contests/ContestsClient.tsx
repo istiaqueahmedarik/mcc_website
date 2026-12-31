@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Calendar, Clock, Search, Filter, Link2, AlertTriangle, Database, RefreshCw, CheckCircle, Eye, EyeOff } from 'lucide-react';
 import { UnifiedContest } from '@/lib/data-sources/unified';
 import { parseContestUrl } from '@/lib/data-sources/contest-url.mjs';
+import { providerBadge } from '@/lib/data-sources/providers';
 import { saveContestsList, deleteContestsList, toggleContestPublish } from '@/actions/contest';
 
 export default function ContestsClient({ 
@@ -158,7 +159,7 @@ export default function ContestsClient({
     if (parsed) {
       router.push(`/admin/contests/${parsed.provider}/${parsed.slug}`);
     } else {
-      setUrlError('Unrecognized URL format. Please paste a valid Toph.co or BAPS OJ contest link.');
+      setUrlError('Unrecognized URL format. Please paste a valid Toph, BAPS OJ or Progsity contest link.');
     }
   };
 
@@ -236,13 +237,13 @@ export default function ContestsClient({
           <span>Fetch Standings by Link</span>
         </div>
         <p className="text-xs text-slate-400 mb-4">
-          Standings not in the list? Paste the contest link from Toph (e.g., <code>https://toph.co/c/duet-inter-university-2026</code>) or BAPS OJ to fetch it directly.
+          Standings not in the list? Paste the contest link from Toph (e.g., <code>https://toph.co/c/duet-inter-university-2026</code>), BAPS OJ or Progsity (e.g., <code>https://www.progsity.io/en/contests/mu-cse-fest-2026-iupc</code>) to fetch it directly.
         </p>
         <form onSubmit={handleFetchUrl} className="flex flex-col sm:flex-row gap-3">
           <div className="flex-1">
             <input
               type="text"
-              placeholder="Paste Toph or BAPS OJ contest link..."
+              placeholder="Paste Toph, BAPS OJ or Progsity contest link..."
               value={urlInput}
               onChange={(e) => {
                 setUrlInput(e.target.value);
@@ -291,6 +292,7 @@ export default function ContestsClient({
               <option value="all">All Platforms</option>
               <option value="baps">BAPS OJ</option>
               <option value="toph">Toph OJ</option>
+              <option value="progsity">Progsity</option>
             </select>
           </div>
 
@@ -343,9 +345,11 @@ export default function ContestsClient({
                     <span className={`px-3 py-1 text-xs font-bold rounded-full ${
                       contest.provider === 'baps' 
                         ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20' 
-                        : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                        : contest.provider === 'progsity'
+                          ? 'bg-violet-500/10 text-violet-300 border border-violet-500/20'
+                          : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
                     }`}>
-                      {contest.provider.toUpperCase()} OJ
+                      {providerBadge(contest.provider)}
                     </span>
                     {contest.isSaved && (
                       <button

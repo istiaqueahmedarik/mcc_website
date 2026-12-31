@@ -2,6 +2,7 @@ import { getContestStandings, getPublishedContests } from '@/actions/contest';
 import { ContestProvider } from '@/lib/data-sources/unified';
 import { redirect, notFound } from 'next/navigation';
 import StandingsClient from './StandingsClient';
+import { providerBadge } from '@/lib/data-sources/providers';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,7 @@ export default async function PublicStandingsPage({ params }: { params: Promise<
           <div>
             <div className="flex items-center gap-3 mb-3 flex-wrap">
               <span className="px-3 py-1 text-xs font-semibold rounded-full bg-slate-200 text-slate-850 dark:bg-slate-800 dark:text-slate-300 uppercase tracking-wider">
-                {data.contest.provider} OJ
+                {providerBadge(data.contest.provider)}
               </span>
             </div>
             <h1 className="text-4xl font-extrabold text-slate-950 dark:text-white tracking-tight mb-2">{data.contest.title}</h1>

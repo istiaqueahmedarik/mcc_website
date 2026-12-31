@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { Search, Users, Star, ArrowLeft, RefreshCw, GitMerge } from 'lucide-react';
+import { providerBadge } from '@/lib/data-sources/providers';
 
 interface ContestMeta {
   provider: string;
@@ -137,7 +138,7 @@ export default function CombinedStandingsClient({ initialData }: { initialData: 
                 <th className="px-6 py-4 text-center w-28">Teams Sent</th>
                 {initialData.contests.map((c) => (
                   <th key={`${c.provider}-${c.slug}`} className="px-6 py-4 min-w-[200px] text-center border-l border-slate-850">
-                    <div className="text-[10px] text-slate-500 mb-1">{c.provider.toUpperCase()} OJ</div>
+                    <div className="text-[10px] text-slate-500 mb-1">{providerBadge(c.provider)}</div>
                     <div className="text-xs text-white truncate max-w-[180px] normal-case font-bold" title={c.title}>
                       {c.title}
                     </div>

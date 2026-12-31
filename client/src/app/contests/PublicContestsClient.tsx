@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { Calendar, Clock, Search, Trophy, BarChart3 } from 'lucide-react';
 import { UnifiedContest } from '@/lib/data-sources/unified';
+import { providerBadge } from '@/lib/data-sources/providers';
 
 export default function PublicContestsClient({ contests }: { contests: UnifiedContest[] }) {
   const [search, setSearch] = useState('');
@@ -68,9 +69,11 @@ export default function PublicContestsClient({ contests }: { contests: UnifiedCo
                 <span className={`px-3 py-1 text-xs font-bold rounded-full ${
                   contest.provider === 'baps' 
                     ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20' 
-                    : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                    : contest.provider === 'progsity'
+                      ? 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/20'
+                      : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
                 }`}>
-                  {contest.provider.toUpperCase()} OJ
+                  {providerBadge(contest.provider)}
                 </span>
               </div>
               

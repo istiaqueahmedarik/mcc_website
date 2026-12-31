@@ -5,8 +5,10 @@ import { useRouter } from 'next/navigation';
 import { UnifiedStandingsResponse, UnifiedStandingsRow, isMistTeam } from '@/lib/data-sources/unified';
 import { Search, Download, Users, Info, Shield, ExternalLink, RefreshCw } from 'lucide-react';
 import { useTheme } from 'next-themes';
+import { providerName, providerStandingsUrl } from '@/lib/data-sources/providers';
 
 export default function StandingsClient({ data }: { data: UnifiedStandingsResponse }) {
+  const sourceUrl = providerStandingsUrl(data.contest.provider, data.contest.slug);
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
   const [mounted, setMounted] = useState(false);
@@ -614,15 +616,12 @@ export default function StandingsClient({ data }: { data: UnifiedStandingsRespon
           <div className="text-xs sm:text-sm">
             You can view the original standings page on{' '}
             <a
-              href={data.contest.provider === 'baps'
-                ? `https://bapsoj.org/contests/${data.contest.slug}`
-                : `https://toph.co/c/${data.contest.slug}/standings`
-              }
+              href={sourceUrl ?? '#'}
               target="_blank"
               rel="noopener noreferrer"
               className={`font-semibold underline transition-colors ${isBlackAndWhite ? 'text-slate-900 hover:text-slate-800' : 'text-blue-400 hover:text-blue-300'}`}
             >
-              {data.contest.provider === 'baps' ? 'BAPS OJ' : 'Toph'}
+              {providerName(data.contest.provider)}
             </a>.
           </div>
         </div>
@@ -897,6 +896,11 @@ export default function StandingsClient({ data }: { data: UnifiedStandingsRespon
                           ? "bg-slate-950 text-white font-extrabold border border-slate-950"
                           : "bg-emerald-500 text-slate-950 font-extrabold";
                         attemptsText = `${stat.tries}/${stat.penalty}`;
+                      } else if (stat.pending) {
+                        statusClass = isBlackAndWhite
+                          ? "bg-white text-slate-700 font-extrabold border border-dashed border-slate-500"
+                          : "bg-amber-400/90 text-slate-950 font-extrabold";
+                        attemptsText = '?';
                       } else if (stat.tries > 0) {
                         statusClass = isBlackAndWhite
                           ? "bg-white text-slate-400 font-medium border border-slate-300 line-through"
@@ -909,7 +913,7 @@ export default function StandingsClient({ data }: { data: UnifiedStandingsRespon
                       <div
                         key={p.label}
                         className={`flex flex-col items-center justify-center w-12 h-12 rounded-xl text-center shadow-sm select-none transition-all ${statusClass}`}
-                        title={`${p.title} ${stat ? (stat.solved ? '(Solved)' : '(Attempted)') : '(Unattempted)'}`}
+                        title={`${p.title} ${stat ? (stat.solved ? '(Solved)' : stat.pending ? '(Pending)' : stat.tries > 0 ? '(Attempted)' : '(Unattempted)') : '(Unattempted)'}`}
                       >
                         <span className="text-[11px] font-extrabold uppercase leading-none">{p.label}</span>
                         <span className="text-[9px] font-bold mt-1 opacity-90 leading-none">{attemptsText}</span>
