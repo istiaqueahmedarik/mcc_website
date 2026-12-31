@@ -281,3 +281,19 @@ function resultsWithMisses(pattern) {
   for (const contest of W40) if (pattern[contest.id] !== 'M') results[contest.id] = A(5);
   return results;
 }
+
+// ------------------------------------------------- #121 contract sample values
+test('contract outputs: pass state and share of rating', () => {
+  const passFrom = (name) => {
+    const { passAvailableFrom } = computeRating(TIMELINE, MEMBERS[name]);
+    return passAvailableFrom === null ? null : passAvailableFrom + 1; // 1-based position
+  };
+  assert.deepEqual(['P1', 'P2', 'P3', 'P4', 'P5', 'P6'].map(passFrom), [null, 22, 25, 27, null, null]);
+  const p4 = computeRating(TIMELINE, MEMBERS.P4).rows;
+  assert.deepEqual(
+    p4.map((row) => row.share.toFixed(4)),
+    ['0.1118', '0.1199', '0.0642', '0.1377', '0.1476', '0.2372', '0.0000', '0.1817'],
+  );
+  near(p4.reduce((sum, row) => sum + row.share, 0), 1);
+  assert.equal(computeRating(TIMELINE, MEMBERS.P5).excusedRecent, 1);
+});

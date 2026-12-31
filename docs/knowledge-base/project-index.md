@@ -1,5 +1,14 @@
 # Project Index
 
+## 2026-12-31 - Weekly Solo shared rating contract (approved)
+
+Issue #121 completes the Weekly Solo RSD with Part C and records maintainer approval of its nine decisions.
+
+- RSD: `docs/rsd/weekly-solo-rating-rules-20261231-rsd.md`, Part C. It covers sources and research assumptions, final configuration version 1, an example data model (raw inputs, configs and computed snapshots in separate tables, RLS on, direct access revoked), per-contest and per-member outputs, immutable config versions, atomic snapshot publishing with correction notes, an immutable selection snapshot, no-history and provisional behaviour, public/member/admin field allowlists, `/weekly-solo` API examples with a sample admin preview and public history, the ranked CSV export scope, and team selection as a separate policy.
+- Public pages show free and excused contests as `not_counted` and cheated contests as `zero`.
+- `scripts/weekly-solo-rules-reference.mjs` now also returns the share of the rating and the pass state; its test checks the C9 sample values (19 passed).
+- Documentation only. #122-#141 build against this contract; #123 owns the real migration.
+
 ## 2026-12-31 - Weekly Solo rating rules (draft RSD)
 
 Issues #119 and #120 (epic #118) record the rating rules before any code is written: contest timeline and order, decay, importance weights, normalized scores, attendance statuses, the rolling free pass, double weeks, excuses, cheating, provisional ratings and what can revise history.
