@@ -1,5 +1,13 @@
 # Project Index
 
+## 2026-12-31 - Weekly Solo rating rules (draft RSD)
+
+Issues #119 and #120 (epic #118) record the rating rules before any code is written: contest timeline and order, decay, importance weights, normalized scores, attendance statuses, the rolling free pass, double weeks, excuses, cheating, provisional ratings and what can revise history.
+
+- RSD: `docs/rsd/weekly-solo-rating-rules-20261231-rsd.md`. It labels each rule Decided (#118), Proposed (research) or Proposed (contributor), and lists nine decisions for maintainer approval in #121.
+- Reference check: `scripts/weekly-solo-rules-reference.mjs` with `scripts/weekly-solo-rules-reference.test.mjs` (`node --test`). It recomputes the worked timeline, the decision table and the research examples. It is not production code; #124-#127 own the implementation.
+- Documentation only: no schema, API, UI or environment change.
+
 ## 2026-11-21 - Delete an individual global form response
 
 Issue #63 lets admins delete one response from response details after confirmation.

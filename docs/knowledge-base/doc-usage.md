@@ -549,3 +549,10 @@ Hosted database, authenticated browser workflow, external provider credentials, 
 Source: `docs/reviews/baps-api-compatibility-20261219.md`.
 
 The bounded BAPS fetch fix used AGENTS.md, CONTRIBUTING.md, relevant provider/pagination knowledge-base rules, the Jev router and diagnosing-bugs skill, and fresh unauthenticated reads of the linked BAPS page and current API. The current API retains the prior JSON contract on `api.bapsoj.org`; the previous host returned 403. Preserve full-operation legacy fallback, complete paging, hours-to-minutes normalization and exact-domain parsing. Synthetic regression tests and direct adapter reads are distinct from authenticated browser, database and deployment verification. Saved standings/list behavior remains unchanged.
+
+
+## 2026-12-31 - Weekly Solo rating rules
+
+Source: `docs/rsd/weekly-solo-rating-rules-20261231-rsd.md`.
+
+Issues #118, #119 and #120, AGENTS.md, CONTRIBUTING.md and existing RSD formats were used. Rule content comes from `mcc_rating_small_pool_update.pdf` (8 December 2026, Section 5 added 31 December 2026), `mcc_rating_detailed_report.pdf` (28 November 2026, updated 31 December 2026) and contributor answers to the gaps they left. The research simulations were not rerun; formula outputs and worked examples were recomputed with `node --test scripts/weekly-solo-rules-reference.test.mjs` (18 passed).
